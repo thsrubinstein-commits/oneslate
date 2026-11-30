@@ -115,6 +115,11 @@ Deno.serve(async (req) => {
         raw: {
           id: detail.id, name: detail.name, type: detail.type, sport_type: detail.sport_type,
           start_date_local: detail.start_date_local, has_heartrate: detail.has_heartrate,
+          // indoor/treadmill detection for the app's heat-adjusted HR: Strava sets `trainer` on
+          // treadmill/indoor runs, and those also record no GPS start point.
+          trainer: !!detail.trainer,
+          has_gps: Array.isArray(detail.start_latlng) && detail.start_latlng.length === 2,
+          device_name: detail.device_name ?? null,
         },
         synced_at: nowIso,
       };

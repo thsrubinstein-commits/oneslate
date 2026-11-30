@@ -2125,6 +2125,7 @@ button, input, textarea, select, [role="button"] {
                     <span style="font-size:13px; color:var(--fg-1);">{{ r.paceLabel }}</span>
                     <span style="font-size:11px; color:var(--fg-3);">{{ r.durLabel }} · {{ r.hrLabel }}</span>
                   </div>
+                  <button data-nodrag="1" onclick="{{ r.onToggleSurface }}" title="{{ r.surfaceTitle }}" style="flex:none; height:22px; padding:0 7px; border-radius:5px; border:1px solid {{ r.surfaceBorder }}; background:transparent; color:{{ r.surfaceColor }}; font-size:9px; letter-spacing:0.1em; cursor:pointer;">{{ r.surfaceTag }}</button>
                   <button data-nodrag="1" class="ib-x" onclick="{{ r.onDelete }}" title="delete run" style="flex:none; width:22px; height:22px; background:transparent; border:0; color:var(--fg-4); font-size:15px; cursor:pointer;" style-hover="color:var(--fg-1);">×</button>
                 </div>
               </sc-for>
@@ -2142,6 +2143,14 @@ button, input, textarea, select, [role="button"] {
                   <span style="font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-3);">Type</span>
                   <div style="display:flex; gap:7px; flex-wrap:wrap;">
                     <sc-for list="{{ runTypeOpts }}" as="o" hint-placeholder-count="4">
+                      <button data-nodrag="1" onclick="{{ o.onSelect }}" style="height:30px; padding:0 14px; border-radius:6px; border:1px solid {{ o.borderColor }}; background:{{ o.bg }}; color:{{ o.fg }}; font-size:11px; letter-spacing:0.05em; cursor:pointer;">{{ o.label }}</button>
+                    </sc-for>
+                  </div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                  <span style="font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-3);">Where</span>
+                  <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                    <sc-for list="{{ runSurfaceOpts }}" as="o" hint-placeholder-count="2">
                       <button data-nodrag="1" onclick="{{ o.onSelect }}" style="height:30px; padding:0 14px; border-radius:6px; border:1px solid {{ o.borderColor }}; background:{{ o.bg }}; color:{{ o.fg }}; font-size:11px; letter-spacing:0.05em; cursor:pointer;">{{ o.label }}</button>
                     </sc-for>
                   </div>
@@ -4711,6 +4720,12 @@ class Component extends DCLogic {
             ctx.training.longRunShareOfWeekPct = rs.avgWeekKm ? Math.round((rs.longestRecentKm / rs.avgWeekKm) * 100) : null;
             ctx.training.easyHrCeilingBpm = hrCap ? hrCap.ceiling : null;
             ctx.training.hrEfficiencyTrend = hrTrend ? (hrTrend.rising ? 'rising (concerning)' : 'flat or improving (good)') : 'not enough data yet';
+            if (hrTrend) ctx.training.hrEfficiencyTrendBasis = hrTrend.basis;
+            if (rs.treadmill && rs.treadmill.indoorCount) ctx.training.treadmill = {
+              heatHrOffsetBpm: rs.treadmill.bpm, basis: rs.treadmill.basis,
+              easyHrCeilingTreadmillBpm: hrCap ? hrCap.treadmillCeiling : null,
+              treadmillRunsLast180d: rs.treadmill.indoorCount,
+            };
           } catch (e) {}
         } catch (e) {}
       }
@@ -4761,6 +4776,7 @@ class Component extends DCLogic {
       easy_day_hr_cap: 'Prescribe easy runs to a hard HR ceiling, not just a pace: ctx.training.easyHrCeilingBpm (learned from the user\u2019s own most disciplined easy runs). Tell them explicitly to slow down or walk hills to stay under it \u2014 pace is secondary on an easy day. An easy run with HR above that ceiling ran too hot, regardless of what the pace looked like.',
       speed_work: 'Speed work is now a regular part of the week, not an occasional extra \u2014 the user wants to get faster. Once weekly frequency (~5 runs/wk) and volume (~20+ mi/wk) support it and ctx.training.hrEfficiencyTrend is flat or improving, run TWO quality sessions a week instead of one: a tempo/threshold session AND a genuine VO2max/speed-interval session (short reps at ~5K effort \u2014 e.g. 6\u20138 \u00d7 400m or 5\u20136 \u00d7 800m \u2014 not just threshold work relabeled). Alternate which one leads week to week so both show up regularly. Drop to one session (or skip speed) during a deload week, in the taper, or when the HR-efficiency trend is rising \u2014 same gates as volume progression.',
       protect_8020: 'Keep ~80% of weekly time truly easy and ~20% hard \u2014 now usually two quality sessions a week (see speed_work above) rather than one, but the ratio itself doesn\u2019t change: everything that isn\u2019t one of those two sessions (or the marathon-pace segment inside the long run during sharpening) stays genuinely easy, under the HR ceiling above. Don\u2019t let an easy day quietly become a moderately-hard day, and don\u2019t let \u201cmore speed work\u201d become more than two hard days in a week.',
+      treadmill_heat: 'Many of the user’s runs (including speed workouts and long runs) are on a treadmill in a warm gym, which inflates HR well above the same effort outdoors. Runs with surface ‘treadmill’ carry avg_hr_heat_adjusted — judge them on that, and judge treadmill easy runs against ctx.training.treadmill.easyHrCeilingTreadmillBpm, not the outdoor ceiling. Never call a treadmill run “too hard”, diagnose overreaching, or read fitness loss from raw treadmill HR or treadmill HR drift alone; heat is the default explanation. When prescribing a run the user may do on the treadmill, give both caps (outdoor and treadmill), cue effort/RPE and the treadmill pace for speed work, and suggest a fan, cold water and 1% incline. Treadmill pace from a watch can be off — if pace looks inconsistent, prefer the treadmill display.',
       hard_day_spacing: 'Never schedule two hard days (workout, long run, or race) back to back. Always follow a long run or a workout with a true easy day or full rest.',
       when_user_reports_a_hard_or_hot_run: [
         'Compare that run\u2019s avg/max HR and pace to the target zone it was meant to be (easy runs belong under ctx.training.easyHrCeilingBpm; a higher-than-expected HR at easy pace usually means it was run too hard, under-recovered, hot/humid, dehydrated, or fatigued).',
@@ -6478,6 +6494,7 @@ class Component extends DCLogic {
           distance_km: dist, moving_sec: sec,
           avg_pace_sec_km: dist ? Math.round(sec / dist) : null,
           avg_hr: hr, max_hr: Math.max(cur.max_hr || 0, r.max_hr || 0) || null,
+          _indoor: w2 > w1 ? r._indoor : cur._indoor, // surface of whichever piece was most of the run
           elev_gain_m: (cur.elev_gain_m != null || r.elev_gain_m != null) ? (cur.elev_gain_m || 0) + (r.elev_gain_m || 0) : null,
           stream: undefined, splits: undefined, // two separate recordings — no single continuous stream
           merged_from: (cur.merged_from || [cur.id]).concat([r.id]),
@@ -6486,8 +6503,69 @@ class Component extends DCLogic {
     }
     return out.sort((a, b) => b._d - a._d);
   }
+  // ---- treadmill / indoor runs: heat-adjusted heart rate ----
+  // Treadmill runs happen in a warm gym with no airflow, so HR sits well above what the same effort
+  // costs outside. Left raw, every treadmill block looks like (a) easy days run "too hard", (b) the
+  // HR-at-easy-pace fitness trend "rising" — which freezes mileage progression — and (c) a lower
+  // "calm-run" baseline that never comes back. So every run gets `_indoor` and `_hrAdj` (HR with the
+  // gym heat taken out), and anything that compares HR ACROSS runs uses `_hrAdj`. Raw avg_hr is never
+  // changed — it's still what's shown and what the watch recorded.
+  _runKey(r) { return String(r.strava_id || r.id || ''); }
+  _isIndoorRun(r, ignoreOverride) {
+    const ov = ignoreOverride ? null : ((this.state.prefs || {}).runSurface || {})[this._runKey(r)];
+    if (ov === 'indoor') return true;
+    if (ov === 'outdoor') return false;
+    const raw = r.raw || {};
+    if (raw.trainer === true || raw.sport_type === 'VirtualRun' || raw.type === 'VirtualRun') return true;
+    if (/treadmill|\bindoor\b|\btm\b|\bgym\b|dreadmill/i.test(r.name || '')) return true;
+    if (r.provider === 'strava' && raw.has_gps === false && r.avg_hr) return true; // HR-tracked run with no GPS = indoors
+    return false;
+  }
+  // Cycle a run's surface: auto → treadmill → outdoor → auto. Synced across devices via prefs.
+  toggleRunSurface(r) {
+    const key = this._runKey(r); if (!key) return;
+    const map = { ...((this.state.prefs || {}).runSurface || {}) };
+    // tap flips what the app currently thinks; tapping again returns it to auto-detect
+    if (map[key] == null) map[key] = this._isIndoorRun(r, true) ? 'outdoor' : 'indoor';
+    else delete map[key];
+    this.setPref('runSurface', map);
+    setTimeout(() => { try { this._refreshCoachPin(); } catch (e) {} }, 0);
+  }
+  // Learn YOUR treadmill heat penalty: for each steady (easy/long) treadmill run, find outdoor steady
+  // runs at a similar pace and take the HR difference; the median of those is the learned offset.
+  // With little data it leans on a typical warm-gym penalty (~8 bpm) and moves toward your own number
+  // as treadmill runs accumulate. Clamped 0–20 bpm so one weird run can't blow it up.
+  _treadmillHrOffset(runs) {
+    const PRIOR = 8, PRIOR_WEIGHT = 3;
+    const now = Date.now();
+    const steady = (runs || []).filter(r => ['easy', 'long'].includes(r.type || 'easy') && r.avg_hr && r.avg_pace_sec_km
+      && r._d && (now - r._d) < 180 * 864e5);
+    const out = steady.filter(r => !r._indoor), ind = steady.filter(r => r._indoor);
+    const med = a => { const b = a.slice().sort((x, y) => x - y), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+    const resid = [];
+    for (const i of ind) {
+      let m = out.filter(o => Math.abs(o.avg_pace_sec_km - i.avg_pace_sec_km) <= 12);
+      if (m.length < 2) m = out.filter(o => Math.abs(o.avg_pace_sec_km - i.avg_pace_sec_km) <= 25);
+      if (m.length >= 2) resid.push(i.avg_hr - med(m.map(o => o.avg_hr)));
+    }
+    const n = resid.length;
+    const learned = n ? med(resid) : null;
+    const bpm = Math.max(0, Math.min(20, n ? (learned * n + PRIOR * PRIOR_WEIGHT) / (n + PRIOR_WEIGHT) : PRIOR));
+    return { bpm: Math.round(bpm), learnedBpm: learned != null ? Math.round(learned) : null, samples: n,
+      basis: n >= 3 ? `learned from ${n} of your treadmill runs vs outdoor runs at the same pace` : n ? `early estimate (${n} matched treadmill run${n > 1 ? 's' : ''} + typical warm-gym penalty)` : 'typical warm-gym penalty (not enough matched runs yet)',
+      indoorCount: ind.length };
+  }
+  // runs from state → dated, surface-tagged, split-merged, heat-adjusted. Used by every run consumer.
+  _prepRuns() {
+    const runs = this._mergeSplitRuns((this.state.running.runs || []).map(r => {
+      const x = { ...r, _d: new Date(r.started_at) }; x._indoor = this._isIndoorRun(x); return x;
+    }));
+    const tm = this._treadmillHrOffset(runs);
+    runs.forEach(r => { r._hrAdj = r.avg_hr ? (r._indoor ? r.avg_hr - tm.bpm : r.avg_hr) : null; });
+    return { runs, treadmill: tm };
+  }
   runStats() {
-    const runs = this._mergeSplitRuns((this.state.running.runs || []).map(r => ({ ...r, _d: new Date(r.started_at) })));
+    const { runs, treadmill } = this._prepRuns();
     const now = new Date();
     const wkStart = this._startOfWeek(now);
     const lastWkStart = new Date(wkStart); lastWkStart.setDate(lastWkStart.getDate() - 7);
@@ -6528,7 +6606,7 @@ class Component extends DCLogic {
     const cut21 = new Date(now.getTime() - 21 * 864e5);
     const longestRecentKm = runs.filter(r => r._d >= cut21).reduce((m, r) => Math.max(m, r.distance_km || 0), 0);
     return { runs, weekKm, lastWeekKm, monthKm, last7, last28, daysSince, weeksActive, streak, acwr,
-      runsPerWk, longestRecentKm, avgWeekKm: last28 / 4, lastRun: runs[0] || null };
+      runsPerWk, longestRecentKm, avgWeekKm: last28 / 4, lastRun: runs[0] || null, treadmill };
   }
 
   // ---- run context for the coach: within-run pacing/effort shape from the stream ----
@@ -6565,15 +6643,22 @@ class Component extends DCLogic {
       cadence_spm: r.avg_cadence || null,
       perceived_effort: r.perceived_effort || null,
     };
+    if (r._indoor) {
+      brief.surface = 'treadmill (indoor, warm gym)';
+      if (r._hrAdj != null && r._hrAdj !== r.avg_hr) brief.avg_hr_heat_adjusted = r._hrAdj;
+    } else brief.surface = 'outdoor';
     const shape = this._runShape(r);
-    if (shape) brief.shape = shape;
+    if (shape) {
+      if (r._indoor && shape.hr_drift_bpm != null) shape.hr_drift_note = 'indoor heat build-up drives extra drift on the treadmill — not a fitness signal on its own';
+      brief.shape = shape;
+    }
     if (Array.isArray(r.splits) && r.splits.length) brief.splits_sec_per_km = r.splits.map(s => ({ km: s.km, pace: s.pace_sec_km, hr: s.hr }));
     return { brief, label: dayLabel + ' · ' + mi.toFixed(1) + ' mi' };
   }
   // Select the run(s) a question is about (day/keyword/distance), plus recent runs for
   // aggregate questions. Returns { runs: recent[<=6], focus: matched[], cited: labels[] }.
   runsForContext(question) {
-    const runs = this._mergeSplitRuns((this.state.running.runs || []).map(r => ({ ...r, _d: new Date(r.started_at) })));
+    const { runs } = this._prepRuns();
     if (!runs.length) return { runs: [], focus: [], cited: [] };
     const q = (question || '').toLowerCase();
     const recent = runs.slice(0, 6).map(r => this._runBrief(r).brief);
@@ -6639,14 +6724,19 @@ class Component extends DCLogic {
   // ~4 months so the ceiling tracks current fitness, falling back to full history if that's thin. ----
   _easyHrCeiling(s) {
     const now = new Date();
+    // heat-adjusted HR, so treadmill runs in a warm gym don't read as "too hard" or skew the baseline
+    const hrOf = r => (r._hrAdj != null ? r._hrAdj : r.avg_hr);
     const all = (s.runs || []).filter(r => (r.type || 'easy') === 'easy' && r.avg_hr);
     const recent = all.filter(r => r._d && (now - r._d) < 120 * 864e5);
     const pool = recent.length >= 5 ? recent : all;
-    const hrs = pool.map(r => r.avg_hr).sort((a, b) => a - b);
+    const hrs = pool.map(hrOf).sort((a, b) => a - b);
     if (hrs.length < 3) return null;
     const n = Math.max(1, Math.round(hrs.length * 0.2));
     const genuine = hrs.slice(0, n).reduce((a, b) => a + b, 0) / n;
-    return { ceiling: Math.round(genuine + 3), floor: Math.round(genuine - 10) };
+    const ceiling = Math.round(genuine + 3);
+    const tmBpm = (s.treadmill && s.treadmill.bpm) || 0;
+    // treadmillCeiling = the same effort read on the treadmill (raw watch HR in the warm gym)
+    return { ceiling, floor: Math.round(genuine - 10), treadmillCeiling: ceiling + tmBpm, treadmillBpm: tmBpm };
   }
   // ---- HR-at-easy-pace trend: are you getting fitter at the same effort, or drifting? Compares
   // speed-per-heartbeat on easy runs over the last 2 weeks vs the 2 weeks before that. Flat or
@@ -6654,14 +6744,22 @@ class Component extends DCLogic {
   // aerobic decoupling) is an early-overreaching signal — hold or back off, don't add miles. ----
   _hrEfficiencyTrend(s) {
     const now = new Date();
-    const easy = (s.runs || []).filter(r => (r.type || 'easy') === 'easy' && r.avg_hr && r.avg_pace_sec_km);
-    const eff = r => (1000 / r.avg_pace_sec_km) / r.avg_hr; // speed per heartbeat — higher is better
-    const inRange = (a, b) => easy.filter(r => { const d = (now - r._d) / 864e5; return d >= a && d < b; });
+    const all = (s.runs || []).filter(r => (r.type || 'easy') === 'easy' && r.avg_hr && r.avg_pace_sec_km);
+    // Surface mix matters: a run of treadmill weeks would otherwise look like "HR creeping up at the same
+    // pace" and freeze progression. Cleanest signal is outdoor-vs-outdoor, so use that whenever both
+    // windows have enough outdoor runs; otherwise fall back to all runs with treadmill HR heat-adjusted.
+    const win = (list, a, b) => list.filter(r => { const d = (now - r._d) / 864e5; return d >= a && d < b; });
+    const outdoor = all.filter(r => !r._indoor);
+    const useOutdoor = win(outdoor, 0, 14).length >= 2 && win(outdoor, 14, 35).length >= 2;
+    const easy = useOutdoor ? outdoor : all;
+    const eff = r => (1000 / r.avg_pace_sec_km) / (r._hrAdj != null ? r._hrAdj : r.avg_hr); // speed per heartbeat — higher is better
+    const inRange = (a, b) => win(easy, a, b);
     const recent = inRange(0, 14), prior = inRange(14, 35);
     if (recent.length < 2 || prior.length < 2) return null; // not enough signal yet
     const avg = a => a.reduce((t, r) => t + eff(r), 0) / a.length;
     const delta = (avg(recent) / avg(prior)) - 1; // + = more efficient (good), - = drifting worse
-    return { delta: Math.round(delta * 1000) / 1000, rising: delta < -0.04, flatOrImproving: delta >= -0.04 };
+    return { delta: Math.round(delta * 1000) / 1000, rising: delta < -0.04, flatOrImproving: delta >= -0.04,
+      basis: useOutdoor ? 'outdoor runs only' : (all.some(r => r._indoor) ? 'all easy runs, treadmill HR heat-adjusted' : 'all easy runs') };
   }
 
   // ---- weekly volume target + phase (shared by the coach and the week plan so they always agree) ----
@@ -7098,6 +7196,7 @@ class Component extends DCLogic {
       if (cap) {
         hrCap = cap.ceiling;
         body += ` Keep HR under ${cap.ceiling} bpm today — slow down or walk the hills to stay under it, pace is secondary.`;
+        if (cap.treadmillBpm) body += ` On the treadmill, the warm gym runs your HR ~${cap.treadmillBpm} bpm higher, so the cap there is ${cap.treadmillCeiling} bpm.`;
       }
     }
 
@@ -7468,11 +7567,17 @@ class Component extends DCLogic {
     };
     // optimistic local insert
     const local = { ...row, id: 'lr' + Date.now() };
+    // runs has no client UPDATE policy / surface column, so the treadmill flag rides in synced prefs
+    const markSurface = id => { if (!d.indoor) return; this.setPref('runSurface', { ...((this.state.prefs || {}).runSurface || {}), [String(id)]: 'indoor' }); };
+    markSurface(local.id);
     this.setState(s => { const r = { ...s.running, runs: [local, ...s.running.runs] }; this.cacheRunning(r); return { running: r, runEditing: false, runningSeeded: false }; }, () => this._refreshCoachPin());
     if (this._sb && this.state.user) {
       try {
         const { data } = await this._sb.from('runs').insert({ ...row, user_id: this.state.user.id }).select().single();
-        if (data) this.setState(s => { const runs = s.running.runs.map(x => x.id === local.id ? data : x); const r = { ...s.running, runs }; this.cacheRunning(r); return { running: r }; });
+        if (data) {
+          if (d.indoor) { const m = { ...((this.state.prefs || {}).runSurface || {}) }; delete m[local.id]; m[String(data.id)] = 'indoor'; this.setPref('runSurface', m); }
+          this.setState(s => { const runs = s.running.runs.map(x => x.id === local.id ? data : x); const r = { ...s.running, runs }; this.cacheRunning(r); return { running: r }; });
+        }
       } catch (e) {}
     }
   }
@@ -7658,12 +7763,13 @@ class Component extends DCLogic {
       const cap = this._easyHrCeiling(s);
       const easy = s.runs.filter(r => (r.type || 'easy') === 'easy' && r.avg_hr && (now - r._d) < 14 * 864e5);
       if (cap && easy.length >= 3) {
-        const ok = easy.filter(r => r.avg_hr <= cap.ceiling).length, share = ok / easy.length;
+        // treadmill runs judged on heat-adjusted HR (i.e. against the treadmill cap), not raw gym HR
+        const ok = easy.filter(r => (r._hrAdj != null ? r._hrAdj : r.avg_hr) <= cap.ceiling).length, share = ok / easy.length;
         const st = share >= 0.9 ? 'ahead' : share >= 0.75 ? 'on' : share >= 0.5 ? 'behind' : 'off';
         push('Easy days', st,
           st === 'ahead' || st === 'on' ? `${ok} of ${easy.length} easy runs stayed truly easy (under ${cap.ceiling} bpm).`
             : `${easy.length - ok} of ${easy.length} easy runs were too hard (over ${cap.ceiling} bpm).`,
-          `Most of your running should be easy. ${cap.ceiling} bpm is your easy limit, learned from your own calmest runs. Flagged when fewer than 3 in 4 stay under it.`,
+          `Most of your running should be easy. ${cap.ceiling} bpm is your easy limit, learned from your own calmest runs${cap.treadmillBpm && easy.some(r => r._indoor) ? ` (${cap.treadmillCeiling} bpm on the treadmill — the warm gym adds ~${cap.treadmillBpm} bpm)` : ''}. Flagged when fewer than 3 in 4 stay under it.`,
           `Slow your easy runs down — keep heart rate under ${cap.ceiling}.`);
       }
     }
@@ -7679,7 +7785,7 @@ class Component extends DCLogic {
           st === 'ahead' ? 'Faster at the same heart rate — you’re getting fitter.'
             : st === 'on' ? 'Steady — same pace for the same heart rate.'
             : 'Heart rate is creeping up at the same pace — a sign of fatigue.',
-          'Compares pace vs heart rate on your easy runs from the last 2 weeks to the 3 weeks before.',
+          `Compares pace vs heart rate on your easy runs from the last 2 weeks to the 3 weeks before (${t.basis}).`,
           'Take an extra easy or rest day before adding miles.');
       }
     }
@@ -9614,7 +9720,13 @@ class Component extends DCLogic {
         paceLabel: this.paceLabel(r.distance_km, r.moving_sec),
         typeTag: (typeLabel[r.type] || 'Run').toUpperCase(),
         typeColor: r.type === 'workout' ? 'var(--accent)' : r.type === 'long' ? '#7ea6c9' : 'var(--fg-3)',
-        hrLabel: r.avg_hr ? r.avg_hr + ' bpm' : '',
+        hrLabel: r.avg_hr ? r.avg_hr + ' bpm' + (r._indoor && r._hrAdj != null && r._hrAdj !== r.avg_hr ? ` (≈${r._hrAdj} adj)` : '') : '',
+        surfaceTag: r._indoor ? 'TREADMILL' : 'OUTDOOR',
+        surfaceColor: r._indoor ? '#e0a06a' : 'var(--fg-4)',
+        surfaceBorder: r._indoor ? '#e0a06a' : 'var(--line)',
+        surfaceTitle: (r._indoor ? `Treadmill — HR heat-adjusted by ~${(rs.treadmill && rs.treadmill.bpm) || 0} bpm (${(rs.treadmill && rs.treadmill.basis) || ''}).` : 'Outdoor run.')
+          + (((this.state.prefs || {}).runSurface || {})[this._runKey(r)] ? ' Set by you — tap to go back to auto-detect.' : ' Auto-detected — tap to correct.'),
+        onToggleSurface: () => this.toggleRunSurface(r),
         onDelete: () => this.deleteRun(r.id),
       };
     });
@@ -9979,6 +10091,7 @@ class Component extends DCLogic {
         date: e => this.setState(s => ({ runDraft: { ...s.runDraft, date: e.target.value } })),
         name: e => this.setState(s => ({ runDraft: { ...s.runDraft, name: e.target.value } })),
       },
+      runSurfaceOpts: [[false, 'Outdoor'], [true, 'Treadmill']].map(([k, label]) => ({ label, ...tabStyle(!!(this.state.runDraft && this.state.runDraft.indoor) === k), onSelect: () => this.setState(s => ({ runDraft: { ...s.runDraft, indoor: k } })) })),
       runTypeOpts: [['easy', 'Easy'], ['workout', 'Workout'], ['long', 'Long'], ['race', 'Race']].map(([k, label]) => ({ label, ...tabStyle((this.state.runDraft && this.state.runDraft.type) === k), onSelect: () => this.setState(s => ({ runDraft: { ...s.runDraft, type: k } })) })),
       onSaveRun: () => this.saveRun(),
       onCloseRunEditor: () => this.closeRunEditor(),
