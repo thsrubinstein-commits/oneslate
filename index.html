@@ -2028,6 +2028,100 @@ button, input, textarea, select, [role="button"] {
 
           <!-- OVERVIEW -->
           <sc-if value="{{ showRunOverview }}" hint-placeholder-val="{{ true }}">
+            <!-- TODAY: readiness flags, today's call, per-run cap, skip, MP block, time in zone, fuel log -->
+            <div style="display:flex; flex-direction:column; gap:14px; padding:18px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+              <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <span style="font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">Today</span>
+                <sc-if value="{{ today.hasRace }}" hint-placeholder-val="{{ true }}"><span style="font-size:11px; letter-spacing:0.04em; color:var(--accent);">{{ today.raceLine }}</span></sc-if>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:5px;">
+                <span style="font-size:22px; font-weight:600; line-height:1.2; color:{{ today.callColor }};">{{ today.call }}</span>
+                <span style="font-size:12px; color:var(--fg-2); line-height:1.5;">{{ today.why }}</span>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px;">
+                <sc-for list="{{ today.flags }}" as="f" hint-placeholder-count="4">
+                  <div style="display:flex; flex-direction:column; gap:3px; padding:10px 12px; background:var(--well); border:1px solid {{ f.border }}; border-radius:6px;">
+                    <div style="display:flex; align-items:center; gap:7px;">
+                      <span style="flex:none; width:7px; height:7px; border-radius:50%; background:{{ f.color }};"></span>
+                      <span style="flex:1; font-size:12px; font-weight:600; color:var(--fg-1);">{{ f.key }}</span>
+                      <span style="font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:{{ f.color }};">{{ f.label }}</span>
+                    </div>
+                    <span style="font-size:11px; color:var(--fg-3);">{{ f.detail }}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-4);">Today I feel</span>
+                <span onclick="{{ onFeelGood }}" style="font-size:11px; cursor:pointer; padding:3px 11px; border-radius:12px; border:1px solid {{ feelGoodColor }}; color:{{ feelGoodColor }};">Good</span>
+                <span onclick="{{ onFeelSore }}" style="font-size:11px; cursor:pointer; padding:3px 11px; border-radius:12px; border:1px solid {{ feelSoreColor }}; color:{{ feelSoreColor }};">Sore</span>
+                <span onclick="{{ onFeelSick }}" style="font-size:11px; cursor:pointer; padding:3px 11px; border-radius:12px; border:1px solid {{ feelSickColor }}; color:{{ feelSickColor }};">Unwell</span>
+              </div>
+              <div style="display:flex; gap:12px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--line-soft);">
+                <div style="flex:2; min-width:200px; display:flex; flex-direction:column; gap:4px;">
+                  <span style="font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-4);">Planned</span>
+                  <span style="font-size:16px; font-weight:600; color:var(--fg-1);">{{ today.next }}</span>
+                </div>
+                <sc-if value="{{ today.hasCap }}" hint-placeholder-val="{{ true }}">
+                  <div style="flex:1; min-width:150px; display:flex; flex-direction:column; gap:4px;">
+                    <span style="font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-4);">Max any run today</span>
+                    <span style="font-size:16px; font-weight:600; color:var(--fg-1);">{{ today.capLabel }}</span>
+                  </div>
+                </sc-if>
+                <button data-nodrag="1" onclick="{{ today.onSkip }}" style="align-self:center; height:32px; padding:0 14px; background:transparent; border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-2); font-size:11px; letter-spacing:0.06em; cursor:pointer;" style-hover="background:var(--well-hi);">{{ today.skipBtn }}</button>
+              </div>
+              <sc-if value="{{ today.hasCap }}" hint-placeholder-val="{{ true }}"><span style="font-size:11px; color:var(--fg-3); line-height:1.5;">{{ today.capNote }}</span></sc-if>
+              <sc-if value="{{ today.hasSkipNote }}" hint-placeholder-val="{{ false }}">
+                <div style="padding:10px 12px; background:var(--well); border-radius:6px; font-size:12px; color:var(--fg-2); line-height:1.55;">{{ today.skipNote }}</div>
+              </sc-if>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
+              <sc-if value="{{ today.showMp }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex; flex-direction:column; gap:8px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+                  <span style="font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">Marathon-pace block</span>
+                  <span style="font-size:20px; font-weight:600; color:var(--fg-1);">{{ today.mpLabel }}</span>
+                  <span style="font-size:11px; color:var(--fg-3); line-height:1.5;">{{ today.mpNote }}</span>
+                  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button data-nodrag="1" onclick="{{ today.onMpHeld }}" style="height:28px; padding:0 12px; background:var(--accent); border:0; border-radius:6px; color:var(--accent-ink); font-size:11px; font-weight:700; cursor:pointer;">Held it</button>
+                    <button data-nodrag="1" onclick="{{ today.onMpHard }}" style="height:28px; padding:0 12px; background:transparent; border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-2); font-size:11px; cursor:pointer;">Too hard</button>
+                    <span style="font-size:10px; color:var(--fg-4);">{{ today.mpLast }}</span>
+                  </div>
+                </div>
+              </sc-if>
+              <div style="display:flex; flex-direction:column; gap:8px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+                <div style="display:flex; align-items:baseline; justify-content:space-between;">
+                  <span style="font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">Time in zone · this week</span>
+                  <span style="font-size:14px; font-weight:600; color:{{ today.zoneColor }};">{{ today.zonePct }}</span>
+                </div>
+                <div style="position:relative; height:10px; border-radius:5px; background:var(--well); overflow:hidden; border:1px solid var(--line);">
+                  <div style="height:100%; width:{{ today.zoneBarW }}; background:{{ today.zoneColor }};"></div>
+                  <div style="position:absolute; top:0; bottom:0; left:75%; width:5%; background:rgba(255,255,255,0.18);"></div>
+                </div>
+                <span style="font-size:11px; color:var(--fg-3); line-height:1.5;">{{ today.zoneNote }}</span>
+              </div>
+            </div>
+
+            <sc-if value="{{ today.showFuel }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex; flex-direction:column; gap:10px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+                <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                  <span style="font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">Long run fuel</span>
+                  <span style="font-size:11px; color:var(--fg-4);">{{ today.fuelRun }}</span>
+                </div>
+                <sc-if value="{{ today.fuelLogged }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px; color:var(--fg-2);">{{ today.fuelDone }}</span></sc-if>
+                <sc-if value="{{ today.fuelNotLogged }}" hint-placeholder-val="{{ true }}">
+                  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <input data-nodrag="1" type="number" value="{{ today.fuelDraft }}" oninput="{{ today.onFuelDraft }}" placeholder="g/hr" style="width:76px; height:32px; background:var(--well); border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-1); font-size:13px; padding:0 10px; outline:none;">
+                    <span style="font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-4);">Stomach</span>
+                    <sc-for list="{{ today.stomachOpts }}" as="o" hint-placeholder-count="5">
+                      <button data-nodrag="1" onclick="{{ o.onSelect }}" style="width:30px; height:30px; border-radius:15px; border:1px solid var(--line-hard); background:{{ o.bg }}; color:{{ o.fg }}; font-size:12px; cursor:pointer;">{{ o.label }}</button>
+                    </sc-for>
+                    <button data-nodrag="1" onclick="{{ today.onFuelSave }}" style="height:32px; padding:0 14px; background:var(--accent); border:0; border-radius:6px; color:var(--accent-ink); font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer;">Log</button>
+                  </div>
+                  <span style="font-size:11px; color:var(--fg-4);">{{ today.fuelHint }}</span>
+                </sc-if>
+              </div>
+            </sc-if>
+
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px;">
               <div style="display:flex; flex-direction:column; gap:6px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
                 <span style="font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">This week</span>
@@ -2105,7 +2199,6 @@ button, input, textarea, select, [role="button"] {
                 <span style="font-size:15px; font-weight:600; color:var(--fg-1);">{{ coach.headline }}</span>
                 <span style="font-size:12px; color:var(--fg-2); line-height:1.6;">{{ coach.body }}</span>
                 <div style="display:flex; align-items:center; gap:10px; margin-top:2px;"><span style="font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-4);">Suggested</span><span style="font-size:12px; color:var(--accent); padding:3px 11px; border:1px solid var(--accent-dim); border-radius:12px;">{{ coach.nextTypeLabel }} · {{ coach.nextLabel }}</span></div>
-                <div style="display:flex; align-items:center; gap:8px; margin-top:3px; flex-wrap:wrap;"><span style="font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-4);">Today I feel</span><span onclick="{{ onFeelGood }}" style="font-size:11px; cursor:pointer; padding:3px 11px; border-radius:12px; border:1px solid {{ feelGoodColor }}; color:{{ feelGoodColor }};">Good</span><span onclick="{{ onFeelSore }}" style="font-size:11px; cursor:pointer; padding:3px 11px; border-radius:12px; border:1px solid {{ feelSoreColor }}; color:{{ feelSoreColor }};">Sore</span><span onclick="{{ onFeelSick }}" style="font-size:11px; cursor:pointer; padding:3px 11px; border-radius:12px; border:1px solid {{ feelSickColor }}; color:{{ feelSickColor }};">Under the weather</span></div>
               </div>
             </div>
           </sc-if>
@@ -2217,6 +2310,24 @@ button, input, textarea, select, [role="button"] {
               <span style="font-size:12px; color:var(--accent);">{{ raceGoalLabel }}</span>
               <span style="font-size:11px; color:var(--fg-4); line-height:1.6;">Goal time is optional — leave it blank and paces are estimated from your recent runs. Training paces appear in the Coach tab.</span>
             </div>
+
+            <sc-if value="{{ hasPaceBand }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex; flex-direction:column; gap:12px; padding:18px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+                <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                  <span style="font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-2);">Race-day pace band · {{ paceBand.goalLabel }}</span>
+                  <span style="font-size:11px; color:var(--fg-4);">miles 1–2 at {{ paceBand.startPace }}, then {{ paceBand.evenPace }}/mi</span>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:6px;">
+                  <sc-for list="{{ paceBand.rows }}" as="b" hint-placeholder-count="27">
+                    <div style="display:flex; align-items:baseline; gap:8px; padding:6px 9px; background:var(--well); border-radius:5px;">
+                      <span style="width:30px; font-size:11px; color:var(--fg-4);">{{ b.mile }}</span>
+                      <span style="font-size:13px; font-weight:600; color:var(--fg-1); font-variant-numeric:tabular-nums;">{{ b.at }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <span style="font-size:11px; color:var(--fg-4); line-height:1.6;">Only push after mile 20, and only if pace has held and your stomach is fine. Fuel on the schedule that worked in your long runs.</span>
+              </div>
+            </sc-if>
 
             <div style="display:flex; flex-direction:column; gap:10px; padding:18px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
               <span style="font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-2);">Mode</span>
@@ -4139,7 +4250,7 @@ class Component extends DCLogic {
     } catch (e) {}
     if (this._sb && this.state.user) {
       try {
-        const { data } = await this._sb.from('sleep').select('*').eq('user_id', this.state.user.id).order('date', { ascending: false }).limit(30);
+        const { data } = await this._sb.from('sleep').select('*').eq('user_id', this.state.user.id).order('date', { ascending: false }).limit(60);
         if (Array.isArray(data) && data.length) {
           // Unit-proof: a Shortcut may send sleep durations in seconds. If a duration looks
           // like seconds (>1000 = >16h in minutes, impossible), convert to minutes.
@@ -6292,7 +6403,7 @@ class Component extends DCLogic {
 
   // ============ RUNNING — access ============
   openRunning() {
-    this.setState({ view: 'running', showAdd: false, showLoc: false, runTab: 'overview' }, () => this.fetchRunning());
+    this.setState({ view: 'running', showAdd: false, showLoc: false, runTab: 'overview' }, () => { this.fetchRunning(); this.fetchSleep(); });
   }
 
   openHealth() {
@@ -6875,6 +6986,203 @@ class Component extends DCLogic {
     const c = cur === feel ? { date: this.todayKey(), feel: null } : { date: this.todayKey(), feel };
     try { localStorage.setItem('oneslate:checkin', JSON.stringify(c)); } catch (e) {}
     this.setState({ checkin: c }, () => this._refreshCoachPin());
+  }
+  // ---- TODAY panel: the morning screen for the marathon build. Readiness flags (each one gray
+  // when its data never synced, never red), the per-run distance cap, the marathon-pace block,
+  // time in zone, the long-run fuel log and a "skipped" button. Small per-device state lives in
+  // localStorage under oneslate:today:*. ----
+  _lsGet(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+  _lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  // The four morning flags for the morning of refKey (YYYY-MM-DD). feel = 'good'|'sore'|'sick'|null.
+  _flagsFor(refKey, feel) {
+    const ref = new Date(refKey + 'T12:00:00');
+    const hist = (this.state.sleepHistory || []).filter(r => r && r.date);
+    const age = r => Math.round((ref - new Date(r.date + 'T12:00:00')) / 864e5);
+    const within = n => hist.filter(r => { const a = age(r); return a >= 0 && a < n; });
+    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+    const out = [];
+    // HRV: 7-day average vs the normal band (60-day mean − 0.5 SD). Under 14 nights → not judged.
+    const hrvAll = within(60).filter(r => r.hrv != null), hrv7 = within(7).filter(r => r.hrv != null);
+    if (hrvAll.length < 14 || !hrv7.length) out.push({ key: 'HRV', state: 'unknown', detail: hrvAll.length ? `${hrvAll.length}/14 nights to judge` : 'not synced' });
+    else {
+      const m = mean(hrvAll.map(r => r.hrv)), sd = Math.sqrt(mean(hrvAll.map(r => (r.hrv - m) ** 2)));
+      const a7 = mean(hrv7.map(r => r.hrv)), lo = m - 0.5 * sd;
+      out.push({ key: 'HRV', state: a7 < lo ? 'flag' : 'ok', detail: `7-day ${Math.round(a7)} ms · normal ≥ ${Math.round(lo)}` });
+    }
+    // Resting HR: this morning vs the 30-day baseline, flag at +5 bpm.
+    const night = hist.find(r => age(r) === 0) || hist.find(r => age(r) === 1);
+    const rhrBase = within(30).filter(r => r.resting_hr != null && r !== night);
+    if (!night || night.resting_hr == null || rhrBase.length < 7) out.push({ key: 'Resting HR', state: 'unknown', detail: 'not synced' });
+    else {
+      const b = mean(rhrBase.map(r => r.resting_hr));
+      out.push({ key: 'Resting HR', state: night.resting_hr - b >= 5 ? 'flag' : 'ok', detail: `${night.resting_hr} bpm · base ${Math.round(b)}` });
+    }
+    // Sleep: 3-night average under 7 h.
+    const s3 = within(3).filter(r => r.duration_min);
+    if (s3.length < 2) out.push({ key: 'Sleep', state: 'unknown', detail: 'not synced' });
+    else {
+      const a = mean(s3.map(r => r.duration_min));
+      out.push({ key: 'Sleep', state: a < 420 ? 'flag' : 'ok', detail: `3-night ${Math.floor(a / 60)}h ${String(Math.round(a % 60)).padStart(2, '0')}m` });
+    }
+    // Feel: the existing Good / Sore / Sick check-in.
+    out.push(!feel ? { key: 'Feel', state: 'unknown', detail: 'tap below' }
+      : feel === 'good' ? { key: 'Feel', state: 'ok', detail: 'good' }
+      : feel === 'sore' ? { key: 'Feel', state: 'flag', detail: 'sore' }
+      : { key: 'Feel', state: 'stop', detail: 'unwell' });
+    return out;
+  }
+  readinessCall() {
+    const flags = this._flagsFor(this.todayKey(), this._todayCheckin());
+    const n = flags.filter(f => f.state === 'flag').length;
+    const unknown = flags.filter(f => f.state === 'unknown').length;
+    const yFlags = this._flagsFor(this.relKey(-1), this._lsGet('oneslate:today:feel:' + this.relKey(-1), null));
+    const yN = yFlags.filter(f => f.state === 'flag').length;
+    let level, call, why;
+    if (flags.some(f => f.state === 'stop')) { level = 'rest'; call = 'Rest today'; why = 'You flagged feeling unwell. Pain or illness means rest, whatever the numbers say.'; }
+    else if (n >= 2 && yN >= 2) { level = 'rest'; call = 'Rest day'; why = 'Second red morning in a row. Take today off, then rebuild the week around the missed quality session.'; }
+    else if (n >= 2) { level = 'red'; call = 'Short easy run · 30–40 min'; why = `${n} flags this morning. Keep it short and easy.`; }
+    else if (n === 1) { level = 'amber'; call = 'Swap hard for easy'; why = `1 flag (${flags.find(f => f.state === 'flag').key.toLowerCase()}). A threshold session becomes easy running of the same time, or moves 1 to 2 days. A long run stays but runs fully easy.`; }
+    else { level = 'green'; call = 'Run as planned'; why = unknown >= 3 ? 'Most of this morning’s data hasn’t synced, so this leans on how you feel.' : 'No flags this morning.'; }
+    // remember today's feel so tomorrow can check "two red mornings in a row"
+    const feel = this._todayCheckin(); if (feel) this._lsSet('oneslate:today:feel:' + this.todayKey(), feel);
+    return { flags, n, unknown, level, call, why };
+  }
+  // Per-run cap: no run longer than 110% of the longest run in the trailing 30 days; target step 5–8%.
+  runCap(s) {
+    const cut = Date.now() - 30 * 864e5;
+    const longestKm = (s.runs || []).filter(r => r._d && r._d.getTime() >= cut).reduce((m, r) => Math.max(m, r.distance_km || 0), 0);
+    if (!longestKm) return null;
+    const mi = this.kmToMi(longestKm);
+    return { longestMi: mi, capMi: mi * 1.10, stepLoMi: mi * 1.05, stepHiMi: mi * 1.08 };
+  }
+  // Time in zone this week: minutes under the easy HR ceiling vs above it. Uses the HR stream when
+  // the run has one, else the run's (heat-adjusted) average HR.
+  zoneSplit(s) {
+    const cap = this._easyHrCeiling(s);
+    if (!cap) return null;
+    const wk = this._startOfWeek(new Date());
+    let easy = 0, hard = 0;
+    (s.runs || []).filter(r => r._d >= wk && r.moving_sec).forEach(r => {
+      const off = r._indoor && s.treadmill ? (s.treadmill.bpm || 0) : 0;
+      const pts = Array.isArray(r.stream) ? r.stream.filter(p => p && p.hr) : [];
+      if (pts.length >= 10) { const f = pts.filter(p => p.hr - off <= cap.ceiling).length / pts.length; easy += r.moving_sec * f; hard += r.moving_sec * (1 - f); }
+      else { const hr = r._hrAdj != null ? r._hrAdj : r.avg_hr; if (hr == null) return; if (hr <= cap.ceiling) easy += r.moving_sec; else hard += r.moving_sec; }
+    });
+    const tot = easy + hard;
+    if (!tot) return { pct: null, easyMin: 0, hardMin: 0, ceiling: cap.ceiling };
+    return { pct: Math.round(easy / tot * 100), easyMin: Math.round(easy / 60), hardMin: Math.round(hard / 60), ceiling: cap.ceiling };
+  }
+  // Marathon-pace block: starts at 2 mi, grows 1 mi (under 4) or 2 mi only after a block you held.
+  mpBlock() { return this._lsGet('oneslate:today:mpblock', { mi: 2, log: [] }); }
+  logMpBlock(held) {
+    const b = this.mpBlock();
+    const next = held ? Math.min(10, b.mi + (b.mi < 4 ? 1 : 2)) : b.mi;
+    const log = [{ date: this.todayKey(), mi: b.mi, held }, ...(b.log || [])].slice(0, 12);
+    this._lsSet('oneslate:today:mpblock', { mi: next, log });
+    this.setState({ todayTick: Date.now() });
+  }
+  // Long-run fuel log, keyed by run.
+  fuelLog() { return this._lsGet('oneslate:today:fuel', {}); }
+  saveFuel(runKey, carbs, stomach) {
+    const g = Number(carbs);
+    if (!runKey || !(g >= 0) || !stomach) return;
+    const all = this.fuelLog(); all[runKey] = { carbs: Math.round(g), stomach, date: this.todayKey() };
+    this._lsSet('oneslate:today:fuel', all);
+    this.setState({ fuelDraft: '', fuelStomach: 0, todayTick: Date.now() });
+  }
+  // Skipped runs (life, not readiness): the missed-workout rules.
+  skips() { return this._lsGet('oneslate:today:skips', {}); }
+  toggleSkip(typeLabel) {
+    const all = this.skips(), k = this.todayKey();
+    if (all[k]) delete all[k]; else all[k] = typeLabel || 'Easy run';
+    this._lsSet('oneslate:today:skips', all);
+    this.setState({ todayTick: Date.now() });
+  }
+  _skipRule(typeLabel) {
+    if (/long/i.test(typeLabel)) return 'Long run missed: move it to the next open day if that keeps 48 hours before your next hard session. If not, run a shorter easy version and keep the week as planned.';
+    if (/workout|quality/i.test(typeLabel)) return 'Workout missed: move it only if it can sit 48 hours from your long run and next hard day. If not, drop it.';
+    if (/rest/i.test(typeLabel)) return 'It was a rest day anyway. Nothing to change.';
+    return 'Easy run missed: dropped. Don’t add those miles to another run.';
+  }
+  // Race pace band: first 2 mi ~10 s/mi slower to settle in, the rest even, finishing on goal time.
+  paceBand() {
+    const cfg = this.raceCfg();
+    if (cfg.dist !== 'marathon' || !cfg.goalSec) return null;
+    const total = 26.2188, gp = cfg.goalSec / total;
+    const start = gp + 10, rest = (cfg.goalSec - 2 * start) / (total - 2);
+    const clock = sec => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = Math.round(sec % 60); return `${h}:${String(m).padStart(2, '0')}:${String(ss === 60 ? 59 : ss).padStart(2, '0')}`; };
+    const rows = []; let t = 0;
+    for (let i = 1; i <= 26; i++) { t += i <= 2 ? start : rest; rows.push({ mile: String(i), split: this._fmtPace(i <= 2 ? start : rest), at: clock(t) }); }
+    rows.push({ mile: '26.2', split: this._fmtPace(rest), at: clock(cfg.goalSec) });
+    return { rows, goalLabel: this._fmtDur(cfg.goalSec), startPace: this._fmtPace(start), evenPace: this._fmtPace(rest) };
+  }
+  todayPanel(coach) {
+    const s = this.runStats();
+    const cfg = this.raceCfg();
+    let mp = null; try { mp = this.marathonPlan(); } catch (e) {}
+    let tp = null; try { tp = this.trainingPaces(); } catch (e) {}
+    const R = this.readinessCall();
+    const cap = this.runCap(s);
+    const z = this.zoneSplit(s);
+    const typeLabel = (coach && coach.nextTypeLabel) || 'Easy run';
+    // race header
+    let raceLine = '';
+    if (cfg.date) {
+      const d = new Date(cfg.date + 'T00:00:00');
+      const days = Math.max(0, Math.ceil((d - new Date()) / 864e5));
+      const phase = mp && mp.phase ? mp.phase.split(' · ')[0] : '';
+      const wk = Math.floor(days / 7), rd = days % 7;
+      raceLine = `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${wk} wk${rd ? ' ' + rd + ' d' : ''} to go${phase ? ' · ' + phase : ''}`;
+    }
+    // skips
+    const sk = this.skips();
+    const skippedToday = !!sk[this.todayKey()];
+    let streak = 0; for (let i = 0; i < 7; i++) { if (sk[this.relKey(-i)]) streak++; else break; }
+    const skipNote = !skippedToday ? '' : streak >= 3 ? `${streak} days missed in a row. Rebuild the rest of the week from your 30-day runs, the same way a comeback works. No stacking hard days to catch up.` : this._skipRule(sk[this.todayKey()]);
+    // MP block
+    const B = this.mpBlock();
+    const mpPace = tp && tp.raceMpSecMi ? this._fmtPace(tp.raceMpSecMi) : null;
+    const lastB = (B.log || [])[0];
+    const sharpening = mp && /sharpen/i.test(mp.phase || '');
+    // fuel: the latest long-ish run (75+ min) in the last 4 days
+    const F = this.fuelLog();
+    const lr = (s.runs || []).find(r => r.moving_sec >= 75 * 60 && (Date.now() - r._d.getTime()) < 4 * 864e5);
+    const lrKey = lr ? this._runKey(lr) : null;
+    const lrLogged = lrKey ? F[lrKey] : null;
+    const lastFuel = Object.values(F).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0] || null;
+    const color = { ok: '#9cb3a0', flag: '#e8a24c', stop: '#d98a6a', unknown: 'var(--fg-4)' };
+    const levelColor = { green: '#9cb3a0', amber: '#e8a24c', red: '#d98a6a', rest: '#d98a6a' }[R.level];
+    return {
+      raceLine, hasRace: !!raceLine,
+      call: R.call, why: R.why, callColor: levelColor,
+      flags: R.flags.map(f => ({ key: f.key, detail: f.detail, color: color[f.state], border: f.state === 'unknown' ? 'var(--line)' : color[f.state], label: f.state === 'unknown' ? 'no data' : f.state === 'ok' ? 'ok' : f.state === 'stop' ? 'stop' : 'flag' })),
+      next: `${typeLabel}${coach && coach.nextLabel && coach.nextLabel !== '\u2014' && coach.nextLabel !== '—' ? ' · ' + coach.nextLabel : ''}`,
+      hasCap: !!cap,
+      capLabel: cap ? `${cap.capMi.toFixed(1)} mi` : '—',
+      capNote: cap ? `Longest run in 30 days: ${cap.longestMi.toFixed(1)} mi. Next long run target ${cap.stepLoMi.toFixed(1)}–${cap.stepHiMi.toFixed(1)} mi.` : '',
+      skippedToday, skipBtn: skippedToday ? 'Undo skip' : 'I skipped today', skipNote, hasSkipNote: !!skipNote,
+      onSkip: () => this.toggleSkip(typeLabel),
+      showMp: cfg.dist === 'marathon',
+      mpLabel: `${B.mi} mi${mpPace ? ' @ ' + mpPace + '/mi' : ''}`,
+      mpNote: (sharpening ? 'Inside your next long run, after easy miles. ' : 'Starts in the specific phase. Practice it inside a long run when you feel ready. ') + 'Marathon pace sits above zone 2, that’s expected.',
+      mpLast: lastB ? `Last: ${lastB.mi} mi · ${lastB.held ? 'held it' : 'too hard, staying put'}` : 'No blocks logged yet',
+      onMpHeld: () => this.logMpBlock(true), onMpHard: () => this.logMpBlock(false),
+      hasZone: !!(z && z.pct != null),
+      zonePct: z && z.pct != null ? z.pct + '% easy' : '—',
+      zoneBarW: z && z.pct != null ? z.pct + '%' : '0%',
+      zoneColor: z && z.pct != null ? (z.pct >= 75 ? '#9cb3a0' : '#e8a24c') : 'var(--fg-4)',
+      zoneNote: z ? (z.pct == null ? 'No runs with HR this week yet.' : `${z.easyMin} min easy · ${z.hardMin} min harder · easy = under ${z.ceiling} bpm. Target 75–80% easy.`) : '',
+      showFuel: !!lr,
+      fuelLogged: !!lrLogged, fuelNotLogged: !!lr && !lrLogged,
+      fuelRun: lr ? `${this.kmToMi(lr.distance_km).toFixed(1)} mi · ${this.durLabel(lr.moving_sec)}` : '',
+      fuelDone: lrLogged ? `${lrLogged.carbs} g/hr · stomach ${lrLogged.stomach}/5. Next long run: try ${Math.min(90, lrLogged.carbs + 10)} g/hr.` : '',
+      fuelHint: lastFuel ? `Last time ${lastFuel.carbs} g/hr. Building +10 g/hr a week toward 60–90.` : 'Start around 30 g/hr and add about 10 g each week toward 60–90.',
+      fuelDraft: this.state.fuelDraft || '',
+      onFuelDraft: e => this.setState({ fuelDraft: e.target.value }),
+      stomachOpts: [1, 2, 3, 4, 5].map(n => ({ label: String(n), onSelect: () => this.setState({ fuelStomach: n }),
+        bg: this.state.fuelStomach === n ? 'var(--accent)' : 'transparent', fg: this.state.fuelStomach === n ? 'var(--accent-ink)' : 'var(--fg-2)' })),
+      onFuelSave: () => this.saveFuel(lrKey, this.state.fuelDraft, this.state.fuelStomach),
+    };
   }
   // ---- structured session library: turns "a workout" into an actual session with
   // paces from trainingPaces() and structure matched to the marathon phase. ----
@@ -10023,6 +10331,11 @@ class Component extends DCLogic {
         const runPaceRows = rp.rows.map(p => ({ tag: p.tag, say: p.say, why: p.why, status: p.status, color: p.color,
           open: this.state.runPaceOpen === p.tag, onToggle: () => this.setState({ runPaceOpen: this.state.runPaceOpen === p.tag ? null : p.tag }) }));
         return { runPaceRows, hasRunPace: runPaceRows.length > 0, runPaceVerdict: rp.verdict, runPaceVerdictColor: rp.verdictColor, runPaceFocus: rp.focus };
+      })(),
+      ...(() => {
+        let today = null; try { today = this.todayPanel(coach); } catch (e) { console.warn('today panel', e); }
+        let band = null; try { band = this.paceBand(); } catch (e) {}
+        return { today: today || { flags: [], stomachOpts: [] }, paceBand: band || { rows: [] }, hasPaceBand: !!band };
       })(),
       showRunRuns: this.state.runTab === 'runs',
       showRunGoal: this.state.runTab === 'goal',
