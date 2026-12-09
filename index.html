@@ -2312,20 +2312,13 @@ button, input, textarea, select, [role="button"] {
             </div>
 
             <sc-if value="{{ hasPaceBand }}" hint-placeholder-val="{{ false }}">
-              <div style="display:flex; flex-direction:column; gap:12px; padding:18px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
-                <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-                  <span style="font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-2);">Race-day pace band · {{ paceBand.goalLabel }}</span>
-                  <span style="font-size:11px; color:var(--fg-4);">miles 1–2 at {{ paceBand.startPace }}, then {{ paceBand.evenPace }}/mi</span>
-                </div>
-                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:6px;">
-                  <sc-for list="{{ paceBand.rows }}" as="b" hint-placeholder-count="27">
-                    <div style="display:flex; align-items:baseline; gap:8px; padding:6px 9px; background:var(--well); border-radius:5px;">
-                      <span style="width:30px; font-size:11px; color:var(--fg-4);">{{ b.mile }}</span>
-                      <span style="font-size:13px; font-weight:600; color:var(--fg-1); font-variant-numeric:tabular-nums;">{{ b.at }}</span>
-                    </div>
+              <div style="display:flex; flex-direction:column; gap:8px; padding:16px 18px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+                <span style="font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-2);">Race day · {{ paceBand.evenPace }}/mi for {{ paceBand.goalLabel }}</span>
+                <div style="display:flex; gap:14px; flex-wrap:wrap;">
+                  <sc-for list="{{ paceBand.rows }}" as="b" hint-placeholder-count="9">
+                    <span style="font-size:12px; color:var(--fg-2); font-variant-numeric:tabular-nums;"><span style="color:var(--fg-4);">{{ b.mile }}</span> {{ b.at }}</span>
                   </sc-for>
                 </div>
-                <span style="font-size:11px; color:var(--fg-4); line-height:1.6;">Only push after mile 20, and only if pace has held and your stomach is fine. Fuel on the schedule that worked in your long runs.</span>
               </div>
             </sc-if>
 
@@ -7104,17 +7097,15 @@ class Component extends DCLogic {
     if (/rest/i.test(typeLabel)) return 'It was a rest day anyway. Nothing to change.';
     return 'Easy run missed: dropped. Don’t add those miles to another run.';
   }
-  // Race pace band: first 2 mi ~10 s/mi slower to settle in, the rest even, finishing on goal time.
+  // Race pace check: goal pace plus a clock time at every 5K, even pacing.
   paceBand() {
     const cfg = this.raceCfg();
     if (cfg.dist !== 'marathon' || !cfg.goalSec) return null;
     const total = 26.2188, gp = cfg.goalSec / total;
-    const start = gp + 10, rest = (cfg.goalSec - 2 * start) / (total - 2);
-    const clock = sec => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = Math.round(sec % 60); return `${h}:${String(m).padStart(2, '0')}:${String(ss === 60 ? 59 : ss).padStart(2, '0')}`; };
-    const rows = []; let t = 0;
-    for (let i = 1; i <= 26; i++) { t += i <= 2 ? start : rest; rows.push({ mile: String(i), split: this._fmtPace(i <= 2 ? start : rest), at: clock(t) }); }
-    rows.push({ mile: '26.2', split: this._fmtPace(rest), at: clock(cfg.goalSec) });
-    return { rows, goalLabel: this._fmtDur(cfg.goalSec), startPace: this._fmtPace(start), evenPace: this._fmtPace(rest) };
+    const clock = sec => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return h ? `${h}:${String(m).padStart(2, '0')}` : `${m}m`; };
+    const rows = [5, 10, 15, 20, 25, 30, 35, 40].map(k => ({ mile: k + 'K', at: clock(gp * k * 0.621371) }));
+    rows.push({ mile: 'Finish', at: clock(cfg.goalSec) });
+    return { rows, goalLabel: this._fmtDur(cfg.goalSec), evenPace: this._fmtPace(gp) };
   }
   todayPanel(coach) {
     const s = this.runStats();
