@@ -4772,11 +4772,9 @@ class Component extends DCLogic {
       if (rs) {
         const dsl = rs.daysSince == null ? null : rs.daysSince;
         let returnFromLayoff = null;
-        if (dsl != null && dsl >= 4) returnFromLayoff = dsl >= 14
+        if (dsl != null && dsl >= 7) returnFromLayoff = dsl >= 14
           ? `Returning from ${dsl} days off — significant time away. The first runs back must be easy and short; rebuild volume ~8%/week. Do NOT recommend a long run, tempo or interval as the first session back.`
-          : dsl >= 7
-          ? `Returning from ${dsl} days off — some fitness has faded. Keep the first run or two easy and short; hold off on a long run or quality session until a few easy days are logged.`
-          : `Back after ${dsl} days off — make the first run back an easy, short, conversational effort. Do NOT prescribe a long run or workout as the first run back.`;
+          : `Returning from ${dsl} days off. Fitness is basically intact after a week; make the first run back easy, then resume the normal plan. Do NOT prescribe a long run or workout as the very first run back.`;
         ctx.training = {
           milesThisWeek: +this.kmToMi(rs.weekKm).toFixed(1), milesLastWeek: +this.kmToMi(rs.lastWeekKm).toFixed(1),
           milesThisMonth: +this.kmToMi(rs.monthKm).toFixed(1), daysSinceLastRun: dsl,
@@ -4874,7 +4872,7 @@ class Component extends DCLogic {
         'Name the most likely cause from their real data \u2014 recovery/readiness, load (ACWR), the HR efficiency trend, spacing since the last hard day, pace vs the zone, or HR drift within the run.',
         'Then prescribe ONE specific next workout: type, distance, a target pace pulled from ctx.training.targetPaces, an HR ceiling if it\u2019s an easy day, and the effort. For a quality session lay it out as warm-up / main set / cool-down, and give a cue for getting the effort right.',
       ],
-      never_first_run_back_hard: 'Never prescribe a long run or hard session as the first run back from time off.',
+      never_first_run_back_hard: 'After 7+ days off, never prescribe a long run or hard session as the first run back. Under a week off (busy, exams, travel) is NOT a layoff: fitness hasn\u2019t faded, so plan the normal session.',
       note: 'Practical coaching grounded in their real numbers \u2014 not medical advice.',
     };
     // today's date/time so "today", "tomorrow", "this weekend" mean something to the model
@@ -6890,7 +6888,14 @@ class Component extends DCLogic {
     const hrOk = !hrTrend || hrTrend.flatOrImproving;
 
     let targetKm, weekPhase, weekPhaseColor;
-    if (dueForDownWeek || (building3 && !hadDownRecently && base > goalKm * 0.5)) {
+    // Marathon taper: the last 3 weeks drop volume every week (about 80%, 65%, then 45% of the
+    // peak week) while keeping some quality. No taper week is allowed to exceed the one before.
+    const wtr = mp && mp.weeksToRace != null && this.raceCfg().dist === 'marathon' ? mp.weeksToRace : null;
+    if (wtr != null && wtr <= 3 && recentPeak > 0) {
+      const frac = wtr >= 3 ? 0.82 : wtr === 2 ? 0.67 : 0.45;
+      targetKm = Math.min(recentPeak * frac, prev[0] > 0 ? prev[0] : recentPeak);
+      weekPhase = `taper · ${Math.round(frac * 100)}% of peak`; weekPhaseColor = '#7ea6c9';
+    } else if (dueForDownWeek || (building3 && !hadDownRecently && base > goalKm * 0.5)) {
       targetKm = base * 0.75; weekPhase = 'deload week'; weekPhaseColor = '#c9b87e';
     } else if (!hrOk && base < goalKm * 0.98) {
       targetKm = Math.max(base, doneKm); weekPhase = 'holding — HR drifting, let it settle'; weekPhaseColor = '#c9b87e';
@@ -6937,6 +6942,10 @@ class Component extends DCLogic {
       ? (longShareHigh ? recentLongKm : Math.max(recentLongKm, Math.min(longGoalKm, recentLongKm + 1.6))) // hold flat if >40% of the week (no active race target); else grow ~1 mi/wk toward the goal
       : Math.min(longGoalKm, Math.max(11.3, base * 0.35));                 // no recent long → conservative start
     longKm = Math.min(longKm, 42);
+    // never more than 10% past the longest run of the last 30 days (single-run jumps are the
+    // biggest injury signal), matching the "max any run" shown on the Today panel
+    const cap30 = this.runCap(s);
+    if (cap30) longKm = Math.min(longKm, cap30.capMi / 0.621371);
     return deload ? longKm * 0.75 : longKm;
   }
   // A run counts as "the long run" for this athlete when it clears this bar — distance-based, so
@@ -7256,7 +7265,7 @@ class Component extends DCLogic {
   // logged run, or a feel check-in — never on the clock or the weather alone. ----
   // bump when the coach's decision logic changes, so a pin made by older logic today is recomputed
   // instead of being served (or adopted from another device) for the rest of the day
-  get COACH_PIN_V() { return 7; }
+  get COACH_PIN_V() { return 8; }
   _pinFresh(date, pin) { return date === this.todayKey() && !!pin && pin.v === this.COACH_PIN_V; }
   _refreshCoachPin() {
     try {
@@ -7389,20 +7398,20 @@ class Component extends DCLogic {
       headline = feel === 'sick' ? 'Rest and recover' : 'Rest day';
       body = restReason;
       push = ['rest', '#c9b87e'];
-    } else if (!longToday && days >= 4) {
+    } else if (!longToday && days >= 7) {
+      // A few days off (busy week, exams, travel) costs basically no fitness, so under a week
+      // the normal plan runs, workouts included. Only a week+ off gets an easy first run back.
       nextType = 'easy';
-      const rust = days >= 14 ? 'reset' : days >= 7 ? 'faded' : 'break';
+      const rust = days >= 14 ? 'reset' : 'faded';
       nextKm = rust === 'reset' ? Math.max(3.5, Math.min(5, base * 0.10))
              : rust === 'faded' ? Math.max(4, Math.min(6, base * 0.11))
              : Math.max(4, Math.min(7, base * 0.13));
       headline = `${days} days off — ease back in`;
       body = rust === 'reset'
         ? `You haven't run in ${days} days, so some fitness has faded. Restart with a short, easy ${r1(mi(nextKm))} mi — don't chase old paces. The coach rebuilds you toward ${r1(mi(goalKm))} mi/wk at ~8%/week from here; skip the long run and workouts until you've logged a few easy days.`
-        : rust === 'faded'
-        ? `You're back after ${days} days off. Keep the first run or two easy and short — about ${r1(mi(nextKm))} mi — to re-acclimate; no long run or workout yet. Once you've strung a couple of easy days together, normal progression resumes.`
-        : `You're back after a ${days}-day break. Make the first run an easy, conversational ${r1(mi(nextKm))} mi to find your rhythm — hold off on the long run or a workout until you've logged a couple of easy days. Your fitness hasn't gone anywhere.`;
+        : `You're back after ${days} days off. Make today an easy ${r1(mi(nextKm))} mi to shake the rust off. After that the normal plan picks back up, workouts included.`;
       push = ['ease in', 'var(--fg-2)'];
-    } else if (!longToday && lowReady && days <= 3) {
+    } else if (!longToday && lowReady && days <= 6) {
       nextType = 'easy'; nextKm = Math.max(3.5, Math.min(6.5, base * 0.1));
       headline = `Recovery low (${ready}/100) — hold back`;
       body = `Your body is under-recovered today${readyPart ? ' (' + readyPart + ')' : ''}. Rest, or keep it a short easy shakeout — progression is built by absorbing training, not forcing it. Push again once recovery climbs back to baseline.`;
@@ -7579,7 +7588,7 @@ class Component extends DCLogic {
     const base = wt.base;
     const deload = /deload/.test(wt.weekPhase);
     const days = s.daysSince == null ? 99 : s.daysSince;
-    const layoff = days >= 4;
+    const layoff = days >= 7;
     let rpw = Math.round(s.runsPerWk || 4); rpw = Math.max(3, Math.min(6, rpw));
 
     const longKm = this._longTargetKm(s, base, mp, deload);
@@ -7756,10 +7765,10 @@ class Component extends DCLogic {
       // 35% of the 4-week average (floor 10), which pinned a 17-25 mi/wk runner at 10 mi indefinitely —
       // the long run has to lead the build toward the marathon, not trail it. The weekly ~1 mi step
       // (_longTargetKm) still sets the pace; this is just how high it's allowed to climb at each stage.
-      longTargetMi = weeksToRace == null ? 18 : weeksToRace > 20 ? 18 : weeksToRace > 8 ? 20 : 22;
+      longTargetMi = weeksToRace == null ? 18 : weeksToRace > 20 ? 18 : 20;
       if (weeksToRace == null) { phase = 'Set a race date'; advice = 'Add your race date to get a week-by-week build and taper. For now, keep long runs growing and most miles easy.'; }
-      else if (weeksToRace <= 2) { phase = `Taper · ${weeksToRace} wk out`; advice = 'Cut volume ~30–50% but keep a little marathon-pace work so the legs stay sharp. Prioritize sleep, carbs, and hydration. Trust the fitness you built — don\'t cram.'; longTargetMi = Math.min(12, longTargetMi); }
-      else if (weeksToRace <= 8) { phase = `Sharpening · ${weeksToRace} wk out`; advice = `Peak phase. Build the long run toward 18–22 mi and fold ${tp ? tp.zones[2].range : 'marathon-pace'} segments into it. Hold one threshold session weekly; keep everything else easy.`; }
+      else if (weeksToRace <= 3) { phase = `Taper · ${weeksToRace} wk out`; advice = 'Volume drops every week while you keep a little marathon-pace work so the legs stay sharp. Prioritize sleep, carbs, and hydration. Trust the fitness you built — don\'t cram.'; if (weeksToRace <= 2) longTargetMi = Math.min(12, longTargetMi); }
+      else if (weeksToRace <= 8) { phase = `Sharpening · ${weeksToRace} wk out`; advice = `Peak phase. Build the long run toward 18–20 mi and fold ${tp ? tp.zones[2].range : 'marathon-pace'} segments into it. Hold one threshold session weekly; keep everything else easy.`; }
       else { phase = `Base building · ${weeksToRace} wk out`; advice = 'Grow weekly mileage ~10% per week, the long run up about a mile a week (lighter every 4th week), almost all of it easy. Consistency now pays off later.'; }
     } else {
       advice = `Training paces below are scaled to your ${distLabel} goal. Keep most miles easy, one threshold session weekly, and sharpen with intervals as the race nears.`;
@@ -7939,7 +7948,7 @@ class Component extends DCLogic {
       if (runs.length) {
         const last = runs.map(r => new Date(r.started_at)).sort((a, b) => b - a)[0];
         const days = Math.floor((Date.now() - last) / 864e5);
-        if (days >= 4) items.push({ source: 'running', severity: days >= 7 ? 'warn' : 'info', score: 50 + days, label: `${days} days since your last run`, detail: 'Running · ease back in with an easy effort', action: 'Open' });
+        if (days >= 4) items.push({ source: 'running', severity: days >= 7 ? 'warn' : 'info', score: 50 + days, label: `${days} days since your last run`, detail: days >= 7 ? 'Running · ease back in with an easy effort' : 'Running · pick up where you left off', action: 'Open' });
       }
     } catch (e) {}
 
@@ -8151,7 +8160,7 @@ class Component extends DCLogic {
       const rs = this.runStats();
       const days = rs.daysSince;
       const wk = this.kmToMi(rs.last7 || 0);
-      if (days != null && days >= 4) {
+      if (days != null && days >= 7) {
         out.push({ tag: 'RUNNING', tone: 'warn', what: `${days} days since your last run.`, why: 'Consistency is slipping versus your usual cadence.', next: recovery != null && recovery < 45 ? 'Recovery is low too — an easy walk/jog is plenty today.' : 'An easy 20–30 min run gets you back on rhythm.' });
       } else if (wk >= 1) {
         const hi = recovery != null && recovery < 45;
