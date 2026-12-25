@@ -332,8 +332,16 @@ def put_on_garmin(workout, today):
     log("done", result="unchanged" if keep else "updated")
 
 
+def in_window(now):
+    """Scheduled runs act from 3am until noon local time. Manual runs always act."""
+    return os.environ.get("GITHUB_EVENT_NAME") != "schedule" or 3 <= now.hour < 12
+
+
 def main():
-    today = dt.datetime.now(TZ).date()
+    now = dt.datetime.now(TZ)
+    today = now.date()
+    if not in_window(now):
+        return log("skip", reason="outside_3am_to_noon")
     if ran_today(today):
         return log("skip", reason="already_ran_today")
     state = gs.read_state()
