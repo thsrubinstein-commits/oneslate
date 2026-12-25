@@ -1,0 +1,44 @@
+name: Garmin daily run
+
+# Puts today's Inkboard run on the Garmin calendar, so the watch picks it up at its next sync.
+# The first run is before you wake up. The later ones update it once last night's sleep is in,
+# and do nothing if the plan is the same or you've already run.
+
+on:
+  schedule:
+    # cron is UTC
+    - cron: "20 8 * * *"     # 3:20am EST / 4:20am EDT
+    - cron: "20 11 * * *"    # 6:20am EST / 7:20am EDT
+    - cron: "20 12 * * *"    # 7:20am EST / 8:20am EDT
+    - cron: "45 13 * * *"    # 8:45am EST / 9:45am EDT
+  workflow_dispatch:
+
+concurrency:
+  group: garmin-run
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          pip install -r OneSlate/scripts/requirements.txt playwright
+          playwright install --with-deps chromium
+      - name: Put today's run on Garmin
+        env:
+          GARMIN_TOKEN_BASE64: ${{ secrets.GARMIN_TOKEN_BASE64 }}
+          GARMIN_EMAIL:        ${{ secrets.GARMIN_EMAIL }}
+          GARMIN_PASSWORD:     ${{ secrets.GARMIN_PASSWORD }}
+          SUPABASE_URL:        ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SUPABASE_USER_ID:    ${{ secrets.SUPABASE_USER_ID }}
+        run: python OneSlate/scripts/garmin_push_run.py

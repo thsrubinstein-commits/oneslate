@@ -143,3 +143,10 @@ one runs out. Optional secrets: `GEMINI_MODEL` (force a model), `COACH_DAILY_LIM
 - `supabase/functions/health-chat/` — the AI coach (deployed by CI).
 - `supabase/migrations/0006_coach_usage.sql` — per-user daily coach cap.
 - `supabase/config.toml` — per-function JWT settings.
+
+## Daily run on your Garmin
+
+`.github/workflows/garmin-run.yml` puts today's Inkboard run on your Garmin calendar each
+morning. It uses the same secrets as the sleep sync, so there is nothing new to set up.
+To try it, open Actions → "Garmin daily run" → Run workflow, then sync your watch.
+To stop it, disable that workflow. It only ever deletes workouts it made itself.
