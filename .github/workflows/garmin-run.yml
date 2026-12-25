@@ -1,16 +1,13 @@
 name: Garmin daily run
 
 # Puts today's Inkboard run on the Garmin calendar, so the watch picks it up at its next sync.
-# The first run is before you wake up. The later ones update it once last night's sleep is in,
-# and do nothing if the plan is the same or you've already run.
+# GitHub often starts scheduled jobs hours late, so this tries hourly from just after midnight
+# Eastern. Later tries update the run once last night's sleep is in, and change nothing if the
+# plan is the same or you've already run.
 
 on:
   schedule:
-    # cron is UTC
-    - cron: "20 8 * * *"     # 3:20am EST / 4:20am EDT
-    - cron: "20 11 * * *"    # 6:20am EST / 7:20am EDT
-    - cron: "20 12 * * *"    # 7:20am EST / 8:20am EDT
-    - cron: "45 13 * * *"    # 8:45am EST / 9:45am EDT
+    - cron: "17 5-13 * * *"  # UTC. 12:17am-8:17am EST / 1:17am-9:17am EDT
   workflow_dispatch:
 
 concurrency:
