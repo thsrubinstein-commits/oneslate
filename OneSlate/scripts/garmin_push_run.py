@@ -9,7 +9,8 @@ Put today's Inkboard run on the Garmin calendar, so it shows up on the watch.
          The page only gets a stand-in login. Its database reads are answered here, limited
          to one user, and every write it tries is swallowed, so this can't change the board.
   2. Turn it into a Garmin workout (warm up / reps / cool down on workout days).
-  3. Schedule it for today, replacing the one this script made earlier. Rest day = remove it.
+  3. Schedule it for today and send it to the watch (the app's "Send to Device"), replacing the
+     one this script made earlier. Rest day = remove it.
 
 It only ever deletes workouts that carry its own marker. It stops once today's run is logged.
 This repo is public, so its Actions logs are too: never print the workout or health data.
@@ -359,13 +360,27 @@ class GarminSession:
         self.client = Garmin().client
         self.client.loads(tokens)
         self.saved = tokens if same else None
+        self.sent = saved.get("sent")      # the workout last sent to the watch
 
     def keep(self):
         """Save the login if Garmin just renewed it."""
         now = self.client.dumps()
         if now != self.saved:
-            save_login({"seed": self.seed, "tokens": now})
-            self.saved = now
+            self._save(now)
+
+    def _save(self, tokens):
+        save_login({"seed": self.seed, "tokens": tokens, "sent": self.sent})
+        self.saved = tokens
+
+    def send_to_watch(self, workout_id, name):
+        """Being on the calendar is not enough: without this it stays in the phone app."""
+        watch = int(self.call("GET", "/device-service/deviceservice/mylastused")["userDeviceId"])
+        self.call("POST", "/device-service/devicemessage/messages", body=[{
+            "deviceId": watch, "messageUrl": f"workout-service/workout/FIT/{workout_id}",
+            "messageType": "workouts", "groupName": None, "messageName": name,
+            "priority": 1, "fileType": "FIT", "metaDataId": workout_id}])
+        self.sent = workout_id
+        self._save(self.client.dumps())
 
     def call(self, method, path, params=None, body=None):
         """One attempt: repeating a POST could leave two workouts. The next run cleans up."""
@@ -421,6 +436,10 @@ def put_on_garmin(g, workout, today):
             except Exception:  # noqa: BLE001
                 log("cleanup_failed")
             raise
+    today_id = keep or (new_id if workout else None)
+    if today_id and g.sent != today_id:   # also retries a send that failed last time
+        g.send_to_watch(today_id, workout["workoutName"])
+        log("sent_to_watch")
     for i, _ in mine:          # yesterday's, or an older version of today's
         if i != keep:
             g.call("DELETE", f"/workout-service/workout/{i}")
