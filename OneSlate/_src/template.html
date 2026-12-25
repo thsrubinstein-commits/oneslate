@@ -919,6 +919,23 @@ button, input, textarea, select, [role="button"] {
   }
 }
 
+/* Running week calendar: seven columns on a computer, one row per day on a phone. */
+.ib-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.ib-wday { display: flex; flex-direction: column; gap: 10px; min-height: 176px; padding: 12px 10px; }
+.ib-wdate { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.ib-wmain { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+.ib-whead { display: flex; flex-direction: column; gap: 5px; }
+.ib-wtag { min-height: 12px; }
+@media (max-width: 720px) {
+  .ib-week { grid-template-columns: minmax(0, 1fr); }
+  .ib-wday { flex-direction: row; align-items: flex-start; gap: 12px; min-height: 0; padding: 9px 14px; }
+  .ib-wdate { flex: none; width: 34px; flex-direction: column; justify-content: flex-start; gap: 2px; }
+  .ib-whead { flex-direction: row; align-items: baseline; justify-content: space-between; }
+  .ib-wday { position: relative; }
+  .ib-wtag { align-self: flex-end; position: absolute; right: 14px; top: 36px; }
+  .ib-wpace { padding-right: 74px; }
+}
+
 /* Phone overlay: honor iPhone safe areas. */
 .ib-phone { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 </style>
@@ -2049,6 +2066,7 @@ button, input, textarea, select, [role="button"] {
                   </div>
                 </sc-if>
                 <button data-nodrag="1" onclick="{{ today.onSkip }}" style="align-self:center; height:32px; padding:0 14px; background:transparent; border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-2); font-size:11px; letter-spacing:0.06em; cursor:pointer;" style-hover="background:var(--well-hi);">{{ today.skipBtn }}</button>
+                <button data-nodrag="1" onclick="{{ onOpenWeek }}" style="align-self:center; height:32px; padding:0 14px; background:transparent; border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-2); font-size:11px; letter-spacing:0.06em; cursor:pointer;" style-hover="background:var(--well-hi);">Week &amp; swap</button>
               </div>
               <sc-if value="{{ today.hasSkipNote }}" hint-placeholder-val="{{ false }}">
                 <div style="padding:10px 12px; background:var(--well); border-radius:6px; font-size:12px; color:var(--fg-2); line-height:1.55;">{{ today.skipNote }}</div>
@@ -2181,6 +2199,106 @@ button, input, textarea, select, [role="button"] {
                 <div style="display:flex; align-items:center; gap:10px; margin-top:2px;"><span style="font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-4);">Suggested</span><span style="font-size:12px; color:var(--accent); padding:3px 11px; border:1px solid var(--accent-dim); border-radius:12px;">{{ coach.nextTypeLabel }} · {{ coach.nextLabel }}</span></div>
               </div>
             </div>
+          </sc-if>
+
+          <!-- WEEK: the plan as a calendar, plus trading today's run for another one -->
+          <sc-if value="{{ showRunWeek }}" hint-placeholder-val="{{ false }}">
+            <sc-if value="{{ wk.none }}" hint-placeholder-val="{{ false }}">
+              <span style="font-size:13px; color:var(--fg-3); line-height:1.6;">Log or sync a run and your week shows up here.</span>
+            </sc-if>
+            <sc-if value="{{ wk.ok }}" hint-placeholder-val="{{ true }}">
+              <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <span style="font-size:22px; font-weight:600; color:var(--fg-1);">{{ wk.range }}</span>
+                <span style="font-size:12px; color:var(--fg-3);">{{ wk.summary }}</span>
+              </div>
+
+              <sc-if value="{{ wk.hasWarns }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex; flex-direction:column; gap:7px; padding:12px 14px; background:var(--well); border:1px solid #e8a24c; border-radius:8px;">
+                  <sc-for list="{{ wk.warns }}" as="x" hint-placeholder-count="1">
+                    <div style="display:flex; gap:9px; align-items:flex-start;"><span style="flex:none; color:#e8a24c; font-size:12px; font-weight:700; line-height:1.5;">!</span><span style="font-size:12px; color:var(--fg-1); line-height:1.5;">{{ x.text }}</span></div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <div class="ib-week">
+                <sc-for list="{{ wk.days }}" as="d" hint-placeholder-count="7">
+                  <div class="ib-wday" style="background:var(--bg-1); border:1px solid {{ d.border }}; border-radius:8px; opacity:{{ d.opacity }};">
+                    <div class="ib-wdate">
+                      <span style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-3);">{{ d.dow }}</span>
+                      <span style="font-size:17px; font-weight:600; line-height:1; color:var(--fg-1);">{{ d.num }}</span>
+                    </div>
+                    <div class="ib-wmain" style="border-left:3px solid {{ d.accent }}; padding-left:9px;">
+                      <div class="ib-whead">
+                        <span style="font-size:13px; font-weight:600; color:{{ d.labelColor }};">{{ d.label }}</span>
+                        <sc-if value="{{ d.dist }}" hint-placeholder-val="{{ true }}"><span style="font-size:17px; font-weight:600; line-height:1.15; color:var(--fg-1);">{{ d.dist }}</span></sc-if>
+                      </div>
+                      <sc-if value="{{ d.pace }}" hint-placeholder-val="{{ true }}"><span class="ib-wpace" style="font-size:11px; color:var(--fg-2); line-height:1.45;">{{ d.pace }}</span></sc-if>
+                      <sc-if value="{{ d.note }}" hint-placeholder-val="{{ false }}"><span style="font-size:11px; color:var(--fg-2); line-height:1.45;">{{ d.note }}</span></sc-if>
+                    </div>
+                    <span class="ib-wtag" style="font-size:9px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; color:{{ d.tagColor }};">{{ d.tag }}</span>
+                  </div>
+                </sc-for>
+              </div>
+
+              <sc-if value="{{ wk.hasOut }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px; color:var(--fg-3); line-height:1.5;">{{ wk.out }}</span></sc-if>
+
+              <sc-if value="{{ wk.swapped }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+                  <span style="flex:1; min-width:200px; font-size:12px; color:var(--fg-2); line-height:1.5;">{{ wk.swappedNote }}</span>
+                  <button data-nodrag="1" onclick="{{ wk.onUndo }}" style="height:36px; padding:0 14px; background:transparent; border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-1); font-size:11px; letter-spacing:0.06em; cursor:pointer;">Undo swap</button>
+                </div>
+              </sc-if>
+              <sc-if value="{{ wk.sickNote }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px; color:#d98a6a; line-height:1.5;">{{ wk.sick }}</span></sc-if>
+              <sc-if value="{{ wk.canSwap }}" hint-placeholder-val="{{ true }}">
+                <button data-nodrag="1" onclick="{{ wk.onSwap }}" style="height:44px; padding:0 20px; background:var(--accent); border:0; border-radius:6px; color:var(--accent-ink); font-size:12px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer;">{{ wk.swapLabel }}</button>
+              </sc-if>
+
+              <sc-if value="{{ wk.open }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex; flex-direction:column; gap:14px; padding:16px; background:var(--bg-1); border:1px solid var(--line-hard); border-radius:8px;">
+                  <span style="font-size:14px; font-weight:600; color:var(--fg-1);">{{ wk.title }}</span>
+                  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+                    <sc-for list="{{ wk.opts }}" as="o" hint-placeholder-count="4">
+                      <button data-nodrag="1" onclick="{{ o.onPick }}" style="display:flex; flex-direction:column; gap:4px; min-height:64px; padding:10px 12px; background:{{ o.bg }}; border:1px solid {{ o.border }}; border-radius:6px; text-align:left; font:inherit; cursor:pointer;">
+                        <span style="font-size:13px; font-weight:600; color:var(--fg-1);">{{ o.label }}</span>
+                        <span style="font-size:11px; color:var(--fg-2);">{{ o.line }}</span>
+                        <span style="font-size:10px; color:var(--fg-3);">{{ o.when }}</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                  <sc-if value="{{ wk.moves }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                      <span style="font-size:12px; color:var(--fg-2);">{{ wk.moveTitle }}</span>
+                      <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                        <sc-for list="{{ wk.chips }}" as="c" hint-placeholder-count="3">
+                          <button data-nodrag="1" onclick="{{ c.onPick }}" style="height:38px; padding:0 14px; border-radius:6px; border:1px solid {{ c.border }}; background:{{ c.bg }}; color:{{ c.fg }}; font-size:12px; font-weight:600; cursor:pointer;">{{ c.label }}</button>
+                        </sc-for>
+                      </div>
+                      <sc-if value="{{ wk.noFit }}" hint-placeholder-val="{{ false }}"><span style="font-size:11px; color:var(--fg-3); line-height:1.5;">{{ wk.noFitNote }}</span></sc-if>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ wk.ready }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex; flex-direction:column; gap:6px; padding-top:12px; border-top:1px solid var(--line-soft);">
+                      <sc-for list="{{ wk.previewDays }}" as="x" hint-placeholder-count="3">
+                        <div style="display:flex; gap:12px; font-size:12px;"><span style="flex:none; width:32px; color:var(--fg-3);">{{ x.day }}</span><span style="color:{{ x.color }};">{{ x.text }}</span></div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ wk.hasTryWarns }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex; flex-direction:column; gap:7px; padding:12px 14px; background:var(--well); border:1px solid #e8a24c; border-radius:6px;">
+                  <sc-for list="{{ wk.tryWarns }}" as="x" hint-placeholder-count="1">
+                    <div style="display:flex; gap:9px; align-items:flex-start;"><span style="flex:none; color:#e8a24c; font-size:12px; font-weight:700; line-height:1.5;">!</span><span style="font-size:12px; color:var(--fg-1); line-height:1.5;">{{ x.text }}</span></div>
+                  </sc-for>
+                    </div>
+                  </sc-if>
+                  <div style="display:flex; gap:8px;">
+                    <sc-if value="{{ wk.ready }}" hint-placeholder-val="{{ false }}"><button data-nodrag="1" onclick="{{ wk.onConfirm }}" style="flex:1; height:44px; background:var(--accent); border:0; border-radius:6px; color:var(--accent-ink); font-size:12px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer;">{{ wk.confirmLabel }}</button></sc-if>
+                    <button data-nodrag="1" onclick="{{ wk.onCancel }}" style="flex:1; height:44px; background:transparent; border:1px solid var(--line-hard); border-radius:6px; color:var(--fg-2); font-size:12px; letter-spacing:0.06em; cursor:pointer;">Cancel</button>
+                  </div>
+                </div>
+              </sc-if>
+
+              <span style="font-size:11px; color:var(--fg-3); line-height:1.5;">Days ahead are the coach's best guess and can shift with your sleep and runs. A run you moved stays on its day unless recovery says to back off.</span>
+            </sc-if>
           </sc-if>
 
           <!-- RECENT RUNS -->
@@ -2367,7 +2485,7 @@ button, input, textarea, select, [role="button"] {
                 </div>
               </sc-if>
             </div>
-            <div style="display:flex; gap:12px;">
+            <div style="display:flex; gap:12px; flex-wrap:wrap;">
               <div style="flex:1; display:flex; flex-direction:column; gap:6px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
                 <span style="font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">Next run</span>
                 <span style="font-size:22px; font-weight:600; color:var(--fg-1);">{{ coach.nextLabel }}</span>
@@ -2378,7 +2496,7 @@ button, input, textarea, select, [role="button"] {
                 <span style="font-size:22px; font-weight:600; color:var(--fg-1);">{{ coach.paceRange }}</span>
                 <span style="font-size:11px; color:var(--accent);">{{ coach.paceNote }}</span>
               </div>
-              <div style="flex:2; display:flex; flex-direction:column; gap:6px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
+              <div style="flex:2; min-width:220px; display:flex; flex-direction:column; gap:6px; padding:16px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
                 <span style="font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-3);">Recovery</span>
                 <span style="font-size:12px; color:var(--fg-2); line-height:1.6;">{{ coach.recovery }}</span>
               </div>
@@ -2409,7 +2527,7 @@ button, input, textarea, select, [role="button"] {
                     <span style="font-size:11px; color:var(--fg-2); line-height:1.55;">{{ weekPlanHeatNote }}</span>
                   </div>
                 </sc-if>
-                <span style="font-size:10px; color:var(--fg-4); line-height:1.5;">A flexible microcycle from your volume, run frequency and recovery — arrange the sessions to fit your week; the coach picks today's from whatever's left.</span>
+                <span style="font-size:10px; color:var(--fg-4); line-height:1.5;">Built from your volume, run frequency and recovery. The Week tab puts these on days and lets you swap today's run.</span>
               </div>
             </sc-if>
             <sc-if value="{{ hasTraining }}" hint-placeholder-val="{{ false }}">
@@ -4025,7 +4143,7 @@ class Component extends DCLogic {
       running: { runs: [], settings: { weekly_goal_km: 32.19, mode: 'maintenance' } },
       runningLoaded: false,
       runningSeeded: false,
-      runTab: 'overview',          // overview|runs|goal|coach
+      runTab: 'overview',          // overview|week|runs|goal|coach
       runConn: null,               // strava_connections row (status only)
       runSyncState: null,
       runConnecting: false,
@@ -5021,6 +5139,7 @@ class Component extends DCLogic {
         const out = {};
         if (rs) { out.raceSync = rs; out.running = { ...prev.running, settings: { ...prev.running.settings, race: rs.race } }; }
         if (cp) { out.coachPinDate = cp.date; out.coachPin = cp.pin; out.coachPinAt = cp.at; }
+        if (d.runSwap && (d.runSwap.at || 0) > ((prev.runSwap && prev.runSwap.at) || 0)) out.runSwap = d.runSwap;
         return out;
       })(),
       nutrition: (d.nutrition && typeof d.nutrition === 'object') ? { targets: { ...prev.nutrition.targets, ...(d.nutrition.targets || {}) }, log: (d.nutrition.log && typeof d.nutrition.log === 'object') ? d.nutrition.log : prev.nutrition.log, micros: (d.nutrition.micros && typeof d.nutrition.micros === 'object') ? d.nutrition.micros : prev.nutrition.micros } : prev.nutrition,
@@ -5032,7 +5151,10 @@ class Component extends DCLogic {
       try {
         const lostRace = this.state.raceSync && !d.raceSync;
         const lostPin = this.state.coachPin && this.state.coachPinDate === this.todayKey() && !d.coachPinSync;
-        if (lostRace || lostPin) this.persist();
+        const lostSwap = this.state.runSwap && ((d.runSwap && d.runSwap.at) || 0) < (this.state.runSwap.at || 0);
+        // a pin made without the latest swap or feel check-in (another device decided first) → decide again
+        if (this._pinOutdated()) this._refreshCoachPin();
+        else if (lostRace || lostPin || lostSwap) this.persist();
       } catch (e) {}
       try { if (this.state.coachPin && this.state.coachPinDate) localStorage.setItem('oneslate:coachpin', JSON.stringify({ date: this.state.coachPinDate, pin: this.state.coachPin })); } catch (e) {}
     });
@@ -5040,7 +5162,7 @@ class Component extends DCLogic {
 
   boardData() {
     const { cards, dayLogs, completed, panX, panY, zoom, locations, locId, firstDay, navApps, vaultEnabled, vaultHash, relockMin, cabinetCats, prefs, nutrition, _deleted, events, eventsDeleted, classes, classesDeleted } = this.state;
-    return { cards, dayLogs, completed, panX, panY, zoom, locations, locId, firstDay, navApps, vaultEnabled, vaultHash, relockMin, cabinetCats, prefs, nutrition, _deleted, events, eventsDeleted, classes, classesDeleted, raceSync: this.state.raceSync || null, coachPinSync: (this.state.coachPin && this.state.coachPinDate) ? { date: this.state.coachPinDate, pin: this.state.coachPin, at: this.state.coachPinAt || 0 } : null, _client: this._clientId };
+    return { cards, dayLogs, completed, panX, panY, zoom, locations, locId, firstDay, navApps, vaultEnabled, vaultHash, relockMin, cabinetCats, prefs, nutrition, _deleted, events, eventsDeleted, classes, classesDeleted, raceSync: this.state.raceSync || null, runSwap: this.state.runSwap || null, coachPinSync: (this.state.coachPin && this.state.coachPinDate) ? { date: this.state.coachPinDate, pin: this.state.coachPin, at: this.state.coachPinAt || 0 } : null, _client: this._clientId };
   }
 
   saveCloud(immediate) {
@@ -6373,8 +6495,8 @@ class Component extends DCLogic {
   }
 
   // ============ RUNNING — access ============
-  openRunning() {
-    this.setState({ view: 'running', showAdd: false, showLoc: false, runTab: 'overview' }, () => { this.fetchRunning(); this.fetchSleep(); });
+  openRunning(tab) {
+    this.setState({ view: 'running', showAdd: false, showLoc: false, swapUI: null, runTab: tab || 'overview' }, () => { this.fetchRunning(); this.fetchSleep(); });
   }
 
   openHealth() {
@@ -6649,6 +6771,12 @@ class Component extends DCLogic {
     const runs = this._mergeSplitRuns((this.state.running.runs || []).map(r => {
       const x = { ...r, _d: new Date(r.started_at) }; x._indoor = this._isIndoorRun(x); return x;
     }));
+    // you swapped that day to a workout and ran most of it: count it as one, whatever Strava called it
+    const fixes = this._swap().days;
+    runs.forEach(r => {
+      const f = fixes[this.keyOf(r._d)];
+      if (f && f.by === 'today' && f.kind === 'quality' && (r.type || 'easy') === 'easy' && (r.distance_km || 0) >= 5) r.type = 'workout';
+    });
     const tm = this._treadmillHrOffset(runs);
     runs.forEach(r => { r._hrAdj = r.avg_hr ? (r._indoor ? r.avg_hr - tm.bpm : r.avg_hr) : null; });
     return { runs, treadmill: tm };
@@ -6959,13 +7087,18 @@ class Component extends DCLogic {
   // ---- daily self-check-in (feel/soreness/illness) — the manual signal that drives
   // true rest days, complementing Garmin readiness. Stored per-day in localStorage. ----
   _todayCheckin() {
-    const c = this.state.checkin;
-    if (!c || !c.feel) return null;
-    return c.date === this.todayKey() ? c.feel : null;
+    return this._feelNow().feel;
+  }
+  // The latest check-in for today from any device: this one's, or the one saved with the synced pin.
+  _feelNow() {
+    const c = this.state.checkin, today = this.todayKey();
+    const mine = c && c.date === today ? { feel: c.feel || null, at: c.at || 1 } : { feel: null, at: 0 };
+    const p = this._pinFresh(this.state.coachPinDate, this.state.coachPin) ? this.state.coachPin : null;
+    return p && (p.feelAt || 0) > mine.at ? { feel: p.feel || null, at: p.feelAt } : mine;
   }
   setCheckin(feel) {
     const cur = this._todayCheckin();
-    const c = cur === feel ? { date: this.todayKey(), feel: null } : { date: this.todayKey(), feel };
+    const c = { date: this.todayKey(), feel: cur === feel ? null : feel, at: Date.now() };
     try { localStorage.setItem('oneslate:checkin', JSON.stringify(c)); } catch (e) {}
     this.setState({ checkin: c }, () => this._refreshCoachPin());
   }
@@ -7265,15 +7398,13 @@ class Component extends DCLogic {
   // logged run, or a feel check-in — never on the clock or the weather alone. ----
   // bump when the coach's decision logic changes, so a pin made by older logic today is recomputed
   // instead of being served (or adopted from another device) for the rest of the day
-  get COACH_PIN_V() { return 8; }
+  get COACH_PIN_V() { return 9; }
   _pinFresh(date, pin) { return date === this.todayKey() && !!pin && pin.v === this.COACH_PIN_V; }
   _refreshCoachPin() {
     try {
       const today = this.todayKey();
-      let coach = null, wplan = null;
-      try { coach = this.buildCoach(); } catch (e) {}
-      try { wplan = this.weekPlan(); } catch (e) {}
-      const pin = { coach, wplan, v: this.COACH_PIN_V };
+      const F = this._feelNow();
+      const pin = { ...this._computePlan(), v: this.COACH_PIN_V, feel: F.feel, feelAt: F.at, swapAt: (this.state.runSwap && this.state.runSwap.at) || 0 };
       this.setState({ coachPinDate: today, coachPin: pin, coachPinAt: Date.now() }, () => this.persist());
       try { localStorage.setItem('oneslate:coachpin', JSON.stringify({ date: today, pin })); } catch (e) {}
     } catch (e) {}
@@ -7294,10 +7425,282 @@ class Component extends DCLogic {
       } catch (e) {}
     }
     if (this._pinFallback) return this._pinFallback;
-    let coach = null, wplan = null;
-    try { coach = this.buildCoach(); } catch (e) {}
-    try { wplan = this.weekPlan(); } catch (e) {}
-    return { coach, wplan };
+    return this._computePlan();
+  }
+  _pinOutdated() {
+    const p = this.state.coachPin;
+    if (!this._pinFresh(this.state.coachPinDate, p) || !this.state.running.runs.length) return false;
+    return (p.swapAt || 0) !== ((this.state.runSwap && this.state.runSwap.at) || 0) || (p.feelAt || 0) < this._feelNow().at;
+  }
+
+  // ---- workout swaps ----
+  // state.runSwap = { days: { 'YYYY-MM-DD': { kind, sub, by, from } }, skip: [{ wk, kind, sub, from }], at }
+  //   by 'today': you traded that day's run yourself. It holds all day through new sleep or runs; only
+  //               feeling unwell turns it into rest.
+  //   by 'move' : the run it replaced, parked on a later day. The coach can still ease that day off.
+  // It syncs in the board payload (newest wins), and the coach reads it every time it decides.
+  _swap() { const w = this._swapTry || this.state.runSwap || {}; return { days: w.days || {}, skip: w.skip || [] }; }
+  _wkKey() { return this.keyOf(this._startOfWeek(new Date())); }
+  _skipped() { const wk = this._wkKey(); return this._swap().skip.filter(x => x.wk === wk); }
+  // the swap record without whatever was decided today
+  _swapSansToday() {
+    const today = this.todayKey(), wk = this._wkKey(), old = this.relKey(-14), w = this._swap(), days = {};
+    Object.keys(w.days).forEach(k => { const f = w.days[k]; if (k >= old && !(k === today && f.by === 'today') && f.from !== today) days[k] = f; });
+    return { days, skip: w.skip.filter(x => x.wk === wk && x.from !== today) };
+  }
+  _withSwap(w, fn) { const was = this._swapTry; this._swapTry = w; try { return fn(); } finally { this._swapTry = was; } }
+  _computePlan() {
+    const go = () => {
+      let coach = null, wplan = null;
+      try { coach = this.buildCoach(); } catch (e) { console.warn('coach', e); }
+      try { wplan = this.weekPlan(coach); } catch (e) { console.warn('week plan', e); }
+      return { coach, wplan };
+    };
+    const out = go();
+    const f = this._swap().days[this.todayKey()];
+    if (f && f.by === 'today' && out.coach && out.wplan) {
+      // what the coach had picked, so the swap can be described, compared and undone
+      const o = this._withSwap(this._swapSansToday(), go);
+      if (o.coach) out.orig = { nextType: o.coach.nextType, sub: o.coach.sub || null, nextLabel: o.coach.nextLabel, name: this._runName(o.coach.nextType, o.coach.sub) };
+      const cal = out.wplan.cal, before = o.wplan ? o.wplan.cal.totalKm : cal.totalKm;
+      if (cal.totalKm > cal.targetKm * 1.05 && cal.totalKm > before + 0.8)
+        cal.warns.push(`The week would total ${this.kmToMi(cal.totalKm).toFixed(0)} mi, over the coach's ${this.kmToMi(cal.targetKm).toFixed(0)} mi target.`);
+    }
+    return out;
+  }
+  _runName(kind, sub) {
+    return kind === 'long' ? 'Long run' : kind === 'rest' ? 'Rest' : (kind === 'quality' || kind === 'workout') ? (sub === 'speed' ? 'Speed' : 'Tempo') : 'Easy run';
+  }
+  _qualKm(sub, base) { return sub === 'speed' ? Math.min(Math.max(base * 0.20, 6), 11) : Math.min(Math.max(base * 0.28, 8), 16); }
+  // which of the week's tempo/speed pair is done, and which is up next. A run on a swapped day counts
+  // as what you swapped to, otherwise they go in the week's order.
+  _qualOrder(wkStart, wkRuns) {
+    const { days } = this._swap(), left = this._qualityMix(wkStart).slice(), done = [];
+    wkRuns.filter(r => r.type === 'workout').sort((a, b) => a._d - b._d).forEach(r => {
+      const f = days[this.keyOf(r._d)], sub = (f && f.kind === 'quality' && f.sub) || left[0] || 'tempo';
+      const i = left.indexOf(sub); if (i >= 0) left.splice(i, 1);
+      done.push(sub);
+    });
+    this._skipped().filter(x => x.kind === 'quality').forEach(x => { const i = left.indexOf(x.sub); if (i >= 0) left.splice(i, 1); });
+    return { done, left };
+  }
+  // the week's calendar: what you ran, today's call, then the sessions still owed placed on the days
+  // left. Tries every arrangement and keeps the best one under the coach's own spacing rules (48h
+  // between hard days, about 5 days between long runs, quality before the long run). A session that
+  // can't fit safely is left out rather than squeezed in. Days you picked yourself are kept.
+  _weekCal({ sess, coach, s, wt, isLong, isQual, layoff, tp }) {
+    const DAY = 864e5, wk0 = this._startOfWeek(new Date()), todayI = (new Date().getDay() + 6) % 7;
+    const at = i => { const d = new Date(wk0); d.setDate(d.getDate() + i); return d; };
+    const idx = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); const b = new Date(wk0); b.setHours(12, 0, 0, 0); return Math.round((x - b) / DAY); };
+    const fixes = this._swap().days, hard = k => k === 'long' || k === 'quality';
+    const mi = km => this.kmToMi(km), Z = this._zoneSec(tp);
+    const days = [];
+    for (let i = 0; i < 7; i++) days.push({ key: this.keyOf(at(i)), i, state: i < todayI ? 'past' : i === todayI ? 'today' : 'ahead' });
+    // ---- done ----
+    s.runs.forEach(r => {
+      const i = idx(r._d); if (i < 0 || i > 6) return;
+      const d = days[i], kind = isLong(r) && r.type !== 'race' ? 'long' : isQual(r) ? 'quality' : 'easy';
+      const f = fixes[d.key];
+      if (!d.done || (r.distance_km || 0) > d.big) {
+        d.kind = kind; d.big = r.distance_km || 0;
+        d.sub = f && f.kind === 'quality' ? f.sub : null;
+        d.label = r.type === 'race' ? 'Race' : kind === 'quality' && !d.sub ? 'Workout' : this._runName(kind, d.sub);
+      }
+      d.done = true; d.km = (d.km || 0) + (r.distance_km || 0); d.sec = (d.sec || 0) + (r.moving_sec || 0);
+    });
+    days.forEach(d => { if (d.done) { d.pace = this.paceLabel(d.km, d.sec).replace('/mi', ' /mi').replace(/^—$/, ''); d.note = ''; delete d.big; } });
+    let left = sess.filter(x => !x.done && x.kind !== 'rest');
+    const take = (kind, sub) => {
+      let j = left.findIndex(x => x.kind === kind && (kind !== 'quality' || x.sub === sub));
+      if (j < 0 && kind === 'quality') j = left.findIndex(x => x.kind === kind);
+      return j < 0 ? null : left.splice(j, 1)[0];
+    };
+    // ---- today ----
+    const T = days[todayI];
+    if (!T.done && coach) {
+      T.kind = coach.nextType === 'workout' ? 'quality' : coach.nextType; T.sub = coach.sub || null; T.km = coach.nextKm || 0;
+      T.label = this._runName(T.kind, T.sub);
+      T.pace = coach.calPace || ''; T.note = coach.calNote || ''; T.min = coach.estMin || null; T.swapped = !!coach.swapped;
+      if (T.kind !== 'rest') take(T.kind, T.sub);
+    }
+    // ---- days ahead ----
+    const F = days.slice(todayI + 1), slot = {};
+    F.forEach(d => { const f = fixes[d.key]; if (f && hard(f.kind)) { const j = left.findIndex(x => x.kind === f.kind && (f.kind !== 'quality' || x.sub === f.sub)); if (j >= 0) { slot[d.i] = left.splice(j, 1)[0]; d.fixed = true; } } });
+    const lastOf = pred => s.runs.reduce((m, r) => pred(r) ? Math.max(m, idx(r._d)) : m, -99);
+    let h0 = lastOf(r => isLong(r) || isQual(r)), l0 = lastOf(isLong);
+    if (!T.done && hard(T.kind)) { h0 = todayI; if (T.kind === 'long') l0 = todayI; }
+    const pool = {}; left.forEach(x => { const k = x.kind + (x.sub || ''); (pool[k] = pool[k] || []).push(x); });
+    const keys = Object.keys(pool), OMIT = { long: 60, quality: 40, easy: 8 };
+    const isRest0 = !T.done && T.kind === 'rest';
+    let best = null;
+    const walk = (n, cost, lastHard, lastLong, rest, cur) => {
+      if (best && cost >= best.cost) return;
+      if (n === F.length) {
+        keys.forEach(k => pool[k].forEach(x => { cost += OMIT[x.kind]; }));
+        if (!best || cost < best.cost) best = { cost, cur: { ...cur } };
+        return;
+      }
+      const d = F[n];
+      const put = x => {
+        let c = 0, lh = lastHard, ll = lastLong;
+        if (hard(x.kind)) {
+          if (d.i - lastHard < 2) c += 100;
+          if (x.kind === 'long') { const g = d.i - lastLong; c += g < 4 ? 80 : g < 5 && d.i < 5 ? 15 : 0; ll = d.i; if (keys.some(k => k.startsWith('quality') && pool[k].length)) c += 3; }
+          c += n * 0.3; lh = d.i;
+        }
+        cur[d.i] = x; walk(n + 1, cost + c, lh, ll, false, cur); delete cur[d.i];
+      };
+      if (slot[d.i]) return put(slot[d.i]);
+      keys.forEach(k => { if (pool[k].length) { const x = pool[k].pop(); put(x); pool[k].push(x); } });
+      const next = slot[d.i + 1];
+      walk(n + 1, cost + (rest ? 1.5 : 0) - (next && next.kind === 'long' ? 0.5 : 0), lastHard, lastLong, true, cur);
+    };
+    walk(0, 0, h0, l0, isRest0, {});
+    const plan = best ? best.cur : slot;
+    const used = Object.values(plan), out = left.filter(x => !used.includes(x) && hard(x.kind));
+    // easy miles share what's left of the week's target
+    const doneKm = days.reduce((t, d) => t + (d.done ? d.km : 0), 0), todayKm = T.done ? 0 : (T.km || 0);
+    const easies = used.filter(x => x.kind === 'easy');
+    if (easies.length && !layoff) {
+      const room = wt.targetKm - doneKm - todayKm - used.filter(x => x.kind !== 'easy').reduce((t, x) => t + x.km, 0);
+      const per = Math.max(4.8, Math.min(room / easies.length, Math.max(6, wt.base * 0.26)));
+      easies.forEach(x => { x.km = per; });
+    }
+    const warns = [];
+    let lh = h0, ll = l0;
+    const dn = i => days[i] ? at(i).toLocaleDateString('en-US', { weekday: 'long' }) : 'last week';
+    F.forEach(d => {
+      const x = plan[d.i];
+      if (!x) { d.kind = 'rest'; d.label = 'Rest'; d.km = 0; return; }
+      Object.assign(d, { kind: x.kind, sub: x.sub || null, label: this._runName(x.kind, x.sub), km: x.km, pace: x.pace || '', note: x.kind === 'quality' ? x.sets : x.kind === 'long' && /marathon pace/.test(x.note) ? x.note : '' });
+      if (Z) d.min = x.min || Math.round(mi(x.km) * (x.kind === 'long' ? Z.easy - 17 : Z.easy) / 60);
+      if (!hard(x.kind)) return;
+      if (d.i - lh < 2) warns.push(`${d.label} on ${dn(d.i)} is only a day after a hard run. The coach wants 48 hours between hard days.`);
+      if (x.kind === 'long') { const g = d.i - ll; if (g < (d.i >= 5 ? 4 : 5)) warns.push(`${dn(d.i)}'s long run is only ${g} day${g === 1 ? '' : 's'} after your last one. The coach likes about 5.`); ll = d.i; }
+      lh = d.i;
+    });
+    for (let i = 0; i < todayI; i++) if (!days[i].done) Object.assign(days[i], { kind: 'rest', label: 'No run', km: 0 });
+    const totalKm = days.reduce((t, d) => t + (d.km || 0), 0);
+    return { wk: days[0].key, days, warns, out: out.map(x => ({ kind: x.kind, sub: x.sub || null, name: this._runName(x.kind, x.sub) })), doneKm, totalKm, targetKm: wt.targetKm };
+  }
+
+  // ---- swap picker: trade today's run for another one from the week ----
+  _swapBase() { return this._withSwap(this._swapSansToday(), () => this._computePlan()); }
+  // the swap record for a choice. to: a day key for the run being replaced, 'skip', or null to let the coach place it
+  _swapFor(orig, pick, to) {
+    const w = this._swapSansToday(), today = this.todayKey();
+    // a run already parked on a later day is the one you're doing now
+    if (pick.kind === 'long' || pick.kind === 'quality') Object.keys(w.days).forEach(k => { const f = w.days[k]; if (k > today && f.kind === pick.kind && (pick.kind === 'long' || f.sub === pick.sub)) delete w.days[k]; });
+    w.days[today] = { kind: pick.kind, sub: pick.sub || null, by: 'today' };
+    if (orig && to === 'skip') w.skip.push({ wk: this._wkKey(), kind: orig.kind, sub: orig.sub, from: today });
+    else if (orig && to) w.days[to] = { kind: orig.kind, sub: orig.sub, by: 'move', from: today };
+    return w;
+  }
+  _trySwap(orig, pick, to, own, baseOut) {
+    const p = this._withSwap(this._swapFor(orig, pick, to), () => this._computePlan());
+    const cal = p.wplan.cal;
+    // another hard session that no longer has a safe day because of this
+    if (own) cal.out.forEach(x => {
+      if ((x.kind === own.kind && x.sub === own.sub) || baseOut.includes(x.name)) return;
+      cal.warns.push(`No safe day would be left for the ${x.name.toLowerCase()}${x.kind === 'long' ? '' : ' workout'}, so it drops out of the week.`);
+    });
+    return { coach: p.coach, cal, warns: [...(p.coach.warns || []), ...cal.warns] };
+  }
+  openSwap() {
+    try {
+      const b = this._swapBase(), c = b.coach, today = this.todayKey();
+      if (!c || !b.wplan) return;
+      const own = { kind: c.nextType === 'workout' ? 'quality' : c.nextType, sub: c.sub || null };
+      const same = (a, x) => a.kind === x.kind && (a.kind !== 'quality' || a.sub === x.sub);
+      const baseOut = b.wplan.cal.out.map(x => x.name);
+      const list = [], add = (x, when) => { if (!same(x, own) && !list.some(o => same(o, x))) list.push({ ...x, when }); };
+      b.wplan.cal.days.forEach(d => { if (d.key > today && d.kind !== 'rest') add({ kind: d.kind, sub: d.sub }, 'from ' + this.parseKey(d.key).toLocaleDateString('en-US', { weekday: 'long' })); });
+      b.wplan.cal.out.forEach(x => add({ kind: x.kind, sub: x.sub }, 'still owed this week'));
+      add({ kind: 'quality', sub: 'tempo' }, 'extra this week');
+      add({ kind: 'easy', sub: null }, '');
+      add({ kind: 'rest', sub: null }, '');
+      const rank = { quality: 0, long: 1, easy: 2, rest: 3 };
+      const opts = list.sort((a, z) => rank[a.kind] - rank[z.kind]).map(x => { const t = this._trySwap(null, x, null); return { ...x, day: t.cal.days.find(d => d.key === today) }; });
+      this.setState({ swapUI: { date: today, own, ownName: this._runName(own.kind, own.sub), ownLabel: c.nextLabel, baseOut, opts, sel: null } });
+    } catch (e) { console.warn('swap', e); }
+  }
+  pickSwap(i, to) {
+    const ui = this.state.swapUI, pick = ui && ui.opts[i];
+    if (!pick) return;
+    try {
+      const today = this.todayKey(), own = ui.own;
+      const auto = this._trySwap(null, pick, null, own, ui.baseOut);
+      const isOwn = d => d.kind === own.kind && (own.kind !== 'quality' || d.sub === own.sub);
+      const landed = auto.cal.days.find(d => d.key > today && isOwn(d));
+      const moves = (own.kind === 'long' || own.kind === 'quality') && !!(landed || auto.cal.out.some(isOwn));
+      let chips = [], sel = null, view = auto;
+      if (moves) {
+        const wrap = k => this._trySwap(own, pick, k, own, ui.baseOut);
+        chips = auto.cal.days.filter(d => d.key > today).map(d => ({ to: d.key, label: this.parseKey(d.key).toLocaleDateString('en-US', { weekday: 'short' }), warn: wrap(d.key).cal.warns.length > 0 }));
+        chips.push({ to: 'skip', label: 'Drop it', warn: false });
+        sel = to || (landed ? landed.key : 'skip');
+        view = wrap(sel);
+      }
+      this.setState({ swapUI: { ...ui, sel: i, to: sel, chips, moves, noFit: moves && !landed, view } });
+    } catch (e) { console.warn('swap', e); }
+  }
+  _saveSwap(w) {
+    const at = Math.max(Date.now(), ((this.state.runSwap && this.state.runSwap.at) || 0) + 1);
+    this.setState({ runSwap: { ...w, at }, swapUI: null }, () => this._refreshCoachPin());
+  }
+  confirmSwap() {
+    const ui = this.state.swapUI;
+    if (!ui || ui.sel == null || ui.date !== this.todayKey()) return this.setState({ swapUI: null });
+    this._saveSwap(this._swapFor(ui.moves ? ui.own : null, ui.opts[ui.sel], ui.to));
+  }
+  undoSwap() { this._saveSwap(this._swapSansToday()); }
+  // everything the Week tab shows
+  weekVals(pin) {
+    const cal = pin && pin.wplan && pin.wplan.cal, coach = pin && pin.coach;
+    if (!cal) return { ok: false, none: true, days: [], warns: [], opts: [], chips: [] };
+    const mi = km => this.kmToMi(km), today = this.todayKey(), ui = this.state.swapUI && this.state.swapUI.date === today ? this.state.swapUI : null;
+    const col = { long: '#7ea6c9', quality: 'var(--accent)', easy: 'var(--fg-3)', rest: 'var(--line-hard)' };
+    const mins = m => m < 60 ? `~${m} min` : `~${Math.floor(m / 60)}h ${this.pad2(m % 60)}m`;
+    const show = d => {
+      const dt = this.parseKey(d.key), rest = d.kind === 'rest';
+      return {
+        dow: dt.toLocaleDateString('en-US', { weekday: 'short' }), num: String(dt.getDate()),
+        label: d.label, dist: rest ? '' : mi(d.km).toFixed(1) + ' mi', note: rest ? '' : (d.note || ''),
+        pace: rest ? '' : [d.pace, !d.done && d.min ? mins(d.min) : ''].filter(Boolean).join(' · '),
+        tag: d.done ? '✓ done' : d.state === 'today' ? (d.swapped ? 'swapped' : 'today') : d.fixed ? 'moved here' : '',
+        tagColor: d.done ? '#9cb3a0' : 'var(--accent)',
+        accent: d.done ? '#9cb3a0' : col[d.kind], labelColor: rest ? 'var(--fg-3)' : 'var(--fg-1)',
+        border: d.state === 'today' ? 'var(--accent)' : 'var(--line)', opacity: d.state === 'past' && !d.done ? '0.55' : '1',
+      };
+    };
+    const a = this.parseKey(cal.days[0].key), z = this.parseKey(cal.days[6].key), md = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const T = cal.days.find(d => d.key === today) || {}, sick = this._todayCheckin() === 'sick';
+    const warns = [...((coach && coach.warns) || []), ...cal.warns];
+    const o = pin.orig, full = k => this.parseKey(k).toLocaleDateString('en-US', { weekday: 'long' });
+    const v = ui && ui.view, t2 = v && v.cal.days.find(d => d.key === today);
+    return {
+      ok: true, none: false, range: `${md(a)} – ${md(z)}`,
+      summary: `${mi(cal.doneKm).toFixed(1)} of ${mi(cal.totalKm).toFixed(1)} mi done`,
+      days: cal.days.map(show),
+      warns: warns.map(text => ({ text })), hasWarns: warns.length > 0 && !ui,
+      out: cal.out.length ? `Doesn't fit this week with safe spacing: ${cal.out.map(x => x.name.toLowerCase()).join(', ')}.` : '', hasOut: cal.out.length > 0,
+      swapped: !!(coach && coach.swapped && o) && !ui, swappedNote: o ? `You swapped today. The coach had ${o.name.toLowerCase()}${/\d/.test(o.nextLabel) ? ' · ' + o.nextLabel : ''}.` : '',
+      onUndo: () => this.undoSwap(),
+      canSwap: !T.done && !sick && !ui, swapLabel: coach && coach.swapped ? 'Swap again' : "Swap today's run", onSwap: () => this.openSwap(),
+      sickNote: sick && !T.done, sick: 'You said you feel unwell, so today is rest. Swaps are back once you clear that.',
+      open: !!ui, title: ui ? `Instead of ${ui.ownName.toLowerCase()}${/\d/.test(ui.ownLabel) ? ' · ' + ui.ownLabel : ''}` : '',
+      opts: ui ? ui.opts.map((x, i) => ({
+        label: this._runName(x.kind, x.sub), when: x.when, accent: col[x.kind],
+        line: x.kind === 'rest' ? 'day off' : [mi(x.day.km).toFixed(1) + ' mi', x.day.min ? mins(x.day.min) : ''].filter(Boolean).join(' · '),
+        border: ui.sel === i ? 'var(--accent)' : 'var(--line-hard)', bg: ui.sel === i ? 'var(--well-hi)' : 'var(--well)', onPick: () => this.pickSwap(i) })) : [],
+      moves: !!(v && ui.moves), moveTitle: ui ? `Move the ${ui.ownName.toLowerCase()} to` : '',
+      chips: v && ui.moves ? ui.chips.map(c => ({ label: c.label + (c.warn ? ' !' : ''), bg: ui.to === c.to ? 'var(--accent)' : 'transparent', fg: ui.to === c.to ? 'var(--accent-ink)' : c.warn ? '#e8a24c' : 'var(--fg-2)', border: ui.to === c.to ? 'var(--accent)' : 'var(--line-hard)', onPick: () => this.pickSwap(ui.sel, c.to) })) : [],
+      noFit: !!(v && ui.noFit), noFitNote: ui && today === cal.days[6].key ? 'The week ends today, so there is no day left to move it to. Next week gets its own plan.' : 'There is no clean spot left for it this week. Days marked ! come with a trade-off.',
+      ready: !!v, previewDays: v ? v.cal.days.filter(d => d.key >= today).map(d => ({ day: full(d.key).slice(0, 3), text: d.kind === 'rest' ? 'Rest' : `${d.label} · ${mi(d.km).toFixed(1)} mi`, color: d.key === today ? 'var(--accent)' : d.kind === 'rest' ? 'var(--fg-3)' : 'var(--fg-1)' })) : [],
+      tryWarns: v ? v.warns.map(text => ({ text })) : [], hasTryWarns: !!(v && v.warns.length),
+      confirmLabel: v && v.warns.length ? 'Swap anyway' : 'Swap', todayPick: t2 ? t2.label : '',
+      onConfirm: () => this.confirmSwap(), onCancel: () => this.setState({ swapUI: null }),
+    };
   }
 
   // ---- AI coach (grounded, on-device; no API key) ----
@@ -7334,14 +7737,21 @@ class Component extends DCLogic {
     // filed as 'easy' still registers — otherwise the coach loops forever on "no long run yet".
     const thisWk = s.runs.filter(r => r._d >= wkStart);
     const longThreshKm = this._longThreshKm(s, base, mp, deloadWeek);
-    const hadLong = thisWk.some(r => r.type === 'long' || r.type === 'race' || (r.distance_km || 0) >= longThreshKm);
+    // your swaps: today's pick, runs parked on a later day, and runs dropped this week
+    const today = this.todayKey(), fixes = this._swap().days, skipped = this._skipped();
+    const fix = s.daysSince === 0 ? null : fixes[today] || null;
+    const parked = Object.keys(fixes).filter(k => k > today && fixes[k].by === 'move' && this.parseKey(k) < new Date(wkStart.getTime() + 7 * 864e5 - 432e5)).sort();
+    const parkedLong = parked.some(k => fixes[k].kind === 'long'), parkedQual = parked.some(k => fixes[k].kind === 'quality');
+    const hardTomorrow = parked[0] === this.relKey(1);
+    const didLong = thisWk.some(r => r.type === 'long' || r.type === 'race' || (r.distance_km || 0) >= longThreshKm);
+    const hadLong = didLong || skipped.some(x => x.kind === 'long');
     // speed work is a regular part of the week now: target 2 quality sessions (tempo + speed) once
     // frequency/volume support it, gated on the same HR-efficiency trend as volume progression.
     const rpwBC = Math.max(3, Math.min(6, Math.round(s.runsPerWk || 4)));
     const hrTrendGoodBC = !wt.hrTrend || wt.hrTrend.flatOrImproving;
     const qualityTarget = (rpwBC >= 5 && base >= 32 && hrTrendGoodBC && this._phaseKey(mp) !== 'taper') ? 2 : 1;
     const qualDoneCount = thisWk.filter(r => r.type === 'workout').length;
-    const hadQuality = qualDoneCount >= qualityTarget;
+    const hadQuality = qualDoneCount + skipped.filter(x => x.kind === 'quality').length >= qualityTarget;
     const days = s.daysSince == null ? 99 : s.daysSince;
     const yesterdayHard = days <= 1 && s.lastRun && (s.lastRun.type === 'workout' || s.lastRun.type === 'long');
 
@@ -7366,16 +7776,31 @@ class Component extends DCLogic {
     const longUrgent = !hadLong && (runsLeftWk <= 1 || daysLeftWk <= 2); // last real chance this week
     const longSpaced = daysSinceLong >= (longUrgent ? 4 : 5);            // ~a week between long runs
     const hardSpaced = daysSinceHard >= 2;                               // 48h clear of any hard day
-    const qualityGate = !deloadWeek && !hadQuality && ((highReady && s.acwr < 1.3) || (ready == null && s.acwr < 1.2 && (s.runsPerWk || 0) >= 4 && base >= 26 && ((mp && mp.weeksToRace != null) || this.state.running.settings.mode === 'rampup' || base >= 40)));
+    const qualityGate = !deloadWeek && !hadQuality && !parkedQual && ((highReady && s.acwr < 1.3) || (ready == null && s.acwr < 1.2 && (s.runsPerWk || 0) >= 4 && base >= 26 && ((mp && mp.weeksToRace != null) || this.state.running.settings.mode === 'rampup' || base >= 40)));
     // quality first when the week still has room for quality → easy → long
     const qualityFirst = qualityGate && !longUrgent && runsLeftWk >= 3 && daysLeftWk >= 3;
-    const longWindow = !hadLong && longSpaced && hardSpaced && remainKm > base * 0.25 && (ready == null || ready >= 55);
+    const longWindow = !hadLong && !parkedLong && !hardTomorrow && longSpaced && hardSpaced && remainKm > base * 0.25 && (ready == null || ready >= 55);
     const longNow = longWindow && (longUrgent || !qualityFirst);
     // don't spend the day before an owed long run on a hard session
-    const protectLong = !hadLong && !longNow && daysLeftWk <= 2;
+    const protectLong = hardTomorrow || (!hadLong && !longNow && daysLeftWk <= 2);
 
     // ---- pick the next run: readiness-gated, progression-driven ----
-    let headline, body, nextKm, nextType, push;
+    let headline, body, nextKm, nextType, push, sub = null, W = null, wrap = null;
+    // a workout day's distance, session and write-up. The Garmin script reads the "Session: …" sentence.
+    const workoutDay = (kind, openLine) => {
+      const tpQ = this.trainingPaces();
+      nextType = 'workout'; sub = kind;
+      nextKm = this._qualKm(kind, base);
+      if (runCapKm) nextKm = Math.min(nextKm, runCapKm);
+      W = kind === 'speed' ? this._speedWorkout(this._phaseKey(mp), base, tpQ) : this._qualityWorkout(this._phaseKey(mp), base, tpQ, nextKm);
+      wrap = this._sessionWrap(W, nextKm, tpQ);
+      body = wrap
+        ? `${openLine} Session: ${W.name}. Warm up ${wrap.wu} min easy, then ${W.sets} (${W.pace}), then ${wrap.cd} min easy ${wrap.cd > 20 ? 'to finish the distance' : 'cool-down'} (~${r1(mi(nextKm))} mi, about ${wrap.totalMin} min total). ${W.cue}`
+        : `${openLine} Session: ${W.name}. Warm up 10–15 min easy, then ${W.sets} (${W.pace}), then 10 min easy cool-down (~${r1(mi(nextKm))} mi total). ${W.cue}`;
+      push = ['push ok', 'var(--accent)'];
+    };
+    const mpFinishLine = () => !deloadWeek && this._phaseKey(mp) === 'sharpen' ? ` You're sharpening for the marathon, so make this a marathon-pace long run: ${this._mpFinish(mi(nextKm), this.trainingPaces()).note}.` : '';
+    const capR = this.runCap(s), runCapKm = capR ? capR.capMi / 0.621371 : null;
 
     // ---- true rest day: only when there's a clear risk/fatigue reason (never a default) ----
     const feel = this._todayCheckin();
@@ -7434,22 +7859,13 @@ class Component extends DCLogic {
       body = deloadWeek
         ? `Planned recovery week — go ${r1(mi(nextKm))} mi at an easy, relaxed effort. This is where the last few weeks of building actually lock in; don't chase distance or pace today.`
         : `${daysSinceLong >= 99 ? 'No recent long run on record' : `${daysSinceLong} days since your last long run`}, you're ${daysSinceHard >= 99 ? 'fresh' : `${daysSinceHard} days clear of hard efforts`}${longUrgent ? ' and the week is running out' : ''}, so today's the day. Go ${r1(mi(nextKm))} mi easy and conversational${stepFromLast ? ` — about a mile past your recent longest (${r1(mi(s.longestRecentKm))} mi), a safe step up` : ''}. Long runs grow the aerobic base that makes every other pace feel easier; keep it relaxed and this is the backbone of your progression.`;
-      if (!deloadWeek && this._phaseKey(mp) === 'sharpen') { const F = this._mpFinish(mi(nextKm), this.trainingPaces()); body += ` You're sharpening for the marathon, so make this a marathon-pace long run: ${F.note}.`; }
+      body += mpFinishLine();
       push = deloadWeek ? ['deload', '#c9b87e'] : ['build', 'var(--accent)'];
     } else if (qualityGate && hardSpaced && !protectLong) {
-      nextType = 'workout';
-      const kind = this._qualityMix(wkStart)[Math.min(qualDoneCount, 1)];
-      nextKm = kind === 'speed' ? Math.min(Math.max(base * 0.20, 6), 11) : Math.min(Math.max(base * 0.28, 8), 16);
-      const tpQ = this.trainingPaces();
-      const W = kind === 'speed' ? this._speedWorkout(this._phaseKey(mp), base, tpQ) : this._qualityWorkout(this._phaseKey(mp), base, tpQ, nextKm);
-      const wrap = this._sessionWrap(W, nextKm, tpQ);
       const readyTag = ready != null ? ` (${ready}/100)` : '';
+      workoutDay(this._qualOrder(wkStart, thisWk).left[0] || this._qualityMix(wkStart)[1],
+        (ready != null ? `Recovery is strong${readyPart ? ' (' + readyPart + ')' : ''} and your load has room` : `Your load has room and you're well spaced from your last hard day`) + ' — a day to earn some speed.');
       headline = `Green light — ${W.name.toLowerCase()}${readyTag}`;
-      const openLine = ready != null ? `Recovery is strong${readyPart ? ' (' + readyPart + ')' : ''} and your load has room` : `Your load has room and you're well spaced from your last hard day`;
-      body = wrap
-        ? `${openLine} — a day to earn some speed. Session: ${W.name}. Warm up ${wrap.wu} min easy, then ${W.sets} (${W.pace}), then ${wrap.cd} min easy ${wrap.cd > 20 ? 'to finish the distance' : 'cool-down'} (~${r1(mi(nextKm))} mi, about ${wrap.totalMin} min total). ${W.cue}`
-        : `${openLine} — a day to earn some speed. Session: ${W.name}. Warm up 10–15 min easy, then ${W.sets} (${W.pace}), then 10 min easy cool-down (~${r1(mi(nextKm))} mi total). ${W.cue}`;
-      push = ['push ok', 'var(--accent)'];
     } else if (midReady && !hadQuality) {
       nextType = 'easy'; nextKm = Math.max(6, Math.min(remainKm || base * 0.22, base * 0.24));
       headline = 'Steady aerobic — save quality for a fresher day';
@@ -7467,8 +7883,54 @@ class Component extends DCLogic {
     // Runs BEFORE pace so the pace zone (below) follows the possibly-downgraded run type.
     const heat = this._heatAdvice(this.state.weather);
     let heatChanged = false;
+
+    // ---- your swap wins over the pick above. Sick always means rest, and a run that was only parked
+    // here on an earlier day gives way when recovery or load says to back off. Anything the swap
+    // breaks is said out loud in `warns`, never hidden. ----
+    const mine = !!(fix && fix.by === 'today' && feel !== 'sick');
+    const parkedHere = !!(fix && fix.by === 'move' && feel !== 'sick');
+    const backOff = !!restReason || lowReady || s.acwr > 1.5 || days >= 7;
+    const warns = [];
+    if (parkedHere && backOff) {
+      body += ` You had moved your ${this._runName(fix.kind, fix.sub).toLowerCase()} to today, but it should wait until this clears.`;
+    } else if (mine || parkedHere) {
+      const k = fix.kind, isHard = k === 'long' || k === 'quality', name = this._runName(k, fix.sub);
+      const open = mine ? 'Your pick for today.' : 'You moved this one here.';
+      if (k === 'rest') {
+        nextType = 'rest'; nextKm = 0; push = ['rest', '#c9b87e'];
+        headline = 'Rest day, your call'; body = `${open} Take the day off. The rest of the week has been shuffled to fit.`;
+      } else if (k === 'long') {
+        nextType = 'long'; nextKm = this._longTargetKm(s, base, mp, deloadWeek); push = ['your pick', 'var(--accent)'];
+        headline = mine ? 'Swapped in: long run' : 'Long run, moved to today';
+        body = `${open} Go ${r1(mi(nextKm))} mi easy and conversational.${mpFinishLine()}`;
+      } else if (k === 'quality') {
+        workoutDay(fix.sub, open); push = ['your pick', 'var(--accent)'];
+        headline = (mine ? 'Swapped in: ' : 'Moved to today: ') + W.name.toLowerCase();
+      } else {
+        nextType = 'easy'; push = ['your pick', 'var(--fg-2)'];
+        nextKm = backOff ? Math.max(3.5, Math.min(6.5, base * 0.1)) : Math.max(6, Math.min(remainKm > 1 ? remainKm : base * 0.22, base * 0.26));
+        if (runCapKm) nextKm = Math.min(nextKm, runCapKm);
+        headline = 'Swapped in: easy run'; body = `${open} Run ${r1(mi(nextKm))} mi easy and conversational.`;
+      }
+      if (nextType !== 'workout') { sub = null; W = null; wrap = null; }
+      if (isHard) {
+        if (daysSinceHard < 2) warns.push('You ran hard yesterday. The coach wants 48 hours between hard days.');
+        if (k === 'long' && !didLong && daysSinceLong < (longUrgent ? 4 : 5)) warns.push(`Your last long run was only ${daysSinceLong} day${daysSinceLong === 1 ? '' : 's'} ago. The coach likes about 5.`);
+        if (k === 'long' && didLong) warns.push('You already did a long run this week.');
+        if (k === 'quality' && qualDoneCount >= qualityTarget) warns.push(`You already did ${qualDoneCount > 1 ? qualDoneCount + ' hard workouts' : 'a hard workout'} this week.`);
+        if (k === 'quality' && deloadWeek) warns.push('This is a down week, and the coach left hard workouts out on purpose.');
+        if (ready != null && ready < (k === 'long' ? 55 : 80)) warns.push(`Recovery is ${ready}/100. The coach saves this for ${k === 'long' ? 55 : 80} and up.`);
+        if (s.acwr > 1.5) warns.push('Your last 7 days are well above your usual mileage.');
+        if (days >= 7) warns.push(`You have had ${days} days off. The first run back should be easy.`);
+        if (heat && (k === 'long' ? heat.deferLong : heat.downgradeQuality) && mine) warns.push(`It feels like ${heat.feels}°F. That is too hot for a ${k === 'long' ? 'long run' : 'hard workout'}, so go early or run inside.`);
+      }
+      if (k !== 'rest' && feel === 'sore') warns.push('You said you feel sore today.');
+      else if (k === 'easy' && restReason) warns.push('The coach called for a full rest day today.');
+    }
     if (heat) {
-      if (nextType === 'long' && heat.deferLong) {
+      if (mine && (nextType === 'workout' || (nextType === 'long' && heat.deferLong))) {
+        // your call, already warned about above
+      } else if (nextType === 'long' && heat.deferLong) {
         nextType = 'easy';
         nextKm = Math.max(4.8, Math.min(base * 0.16, 9.7));
         headline = `Too hot for a long run today`;
@@ -7487,6 +7949,9 @@ class Component extends DCLogic {
       }
     }
 
+    if (nextType !== 'workout') { sub = null; W = null; }
+    if (warns.length) body += ` Heads up: ${warns.join(' ')}`;
+
     // ---- HR ceiling for easy days: pace drifts with terrain/heat/fatigue, HR doesn't — cap it explicitly ----
     let hrCap = null;
     if (nextType === 'easy') {
@@ -7504,7 +7969,8 @@ class Component extends DCLogic {
     const zoneByName = n => (tp && tp.zones) ? (tp.zones.find(z => z.name === n) || null) : null;
     if (tp) {
       let z;
-      if (nextType === 'workout') { z = zoneByName('Threshold'); paceNote = 'tempo · comfortably hard'; }
+      if (nextType === 'workout' && sub === 'speed') { z = zoneByName('Interval'); paceNote = 'fast reps · controlled'; }
+      else if (nextType === 'workout') { z = zoneByName('Threshold'); paceNote = 'tempo · comfortably hard'; }
       else if (nextType === 'long') { z = zoneByName('Long run'); paceNote = 'relaxed, conversational'; }
       else { z = zoneByName('Easy'); paceNote = 'easy, conversational'; }
       if (z) { paceRange = z.range; if (tp.source === 'from your goal time') paceNote += ' · from goal pace'; }
@@ -7566,12 +8032,17 @@ class Component extends DCLogic {
       weekPct, weekBarW: weekPct + '%',
       weekPhase, weekPhaseColor,
       hrCap, deloadWeek,
+      // for the week calendar and the Garmin script
+      nextKm, sub, swapped: mine, warns,
+      calPace: W ? W.pace : paceRange === '—' ? '' : paceRange,
+      calNote: W ? W.sets : nextType === 'long' && /marathon pace \(/.test(body) ? `last ${this._mpFinish(mi(nextKm), tp).seg} mi @ marathon pace` : '',
+      estMin: (() => { const Z = this._zoneSec(tp); return nextType === 'rest' || !Z ? null : W && wrap ? wrap.totalMin : Math.round(mi(nextKm) * (nextType === 'long' ? Z.easy - 17 : Z.easy) / 60); })(),
     };
   }
 
   // ---- adaptive weekly microcycle: a full week's shape (long + quality + easy) built from your
   // volume, run-frequency and recovery, with what you've already logged this week checked off. ----
-  weekPlan() {
+  weekPlan(coach) {
     const s = this.runStats();
     if (!s.runs.length) return null;
     const goalKm = this.state.running.settings.weekly_goal_km || 48.28;
@@ -7596,8 +8067,11 @@ class Component extends DCLogic {
     const isLong = r => r.type === 'long' || r.type === 'race' || (r.distance_km || 0) >= longThreshKm;
     const isQual = r => r.type === 'workout' || r.type === 'race';
 
+    const wkRuns = s.runs.filter(r => r._d >= this._startOfWeek(new Date()));
+    const skipped = this._skipped();
+
     // ---- build the template week ----
-    const sess = [];
+    let sess = [];
     if (layoff) {
       const n = Math.max(3, rpw - 1);
       const easyKm = Math.max(4, Math.min(8, base * 0.13));
@@ -7620,12 +8094,17 @@ class Component extends DCLogic {
       const hrTrendGood = !wt.hrTrend || wt.hrTrend.flatOrImproving;
       const wantTwoQual = wantQual && rpw >= 5 && base >= 32 && hrTrendGood && phaseK !== 'taper';
       const nQual = wantQual ? (wantTwoQual ? 2 : 1) : 0;
-      const mix = this._qualityMix(this._startOfWeek(new Date()));
-      for (let i = 0; i < nQual; i++) {
-        const kind = mix[i];
-        const km = kind === 'speed' ? Math.max(6, Math.min(11, base * 0.20)) : Math.max(8, Math.min(14, base * 0.26));
+      // done ones first, then any you swapped or moved in, then the week's usual order. Skipped ones drop out.
+      const Q = this._qualOrder(this._startOfWeek(new Date()), wkRuns);
+      const fx = this._swap().days, end = this.keyOf(new Date(this._startOfWeek(new Date()).getTime() + 6.5 * 864e5));
+      const picked = Object.keys(fx).filter(k => k >= this.todayKey() && k <= end && fx[k].kind === 'quality' && !(k === this.todayKey() && s.daysSince === 0)).sort().map(k => fx[k].sub);
+      const subs = [...Q.done, ...picked, ...Q.left.filter(x => !picked.includes(x))]
+        .slice(0, Math.max(nQual - skipped.filter(x => x.kind === 'quality').length, Q.done.length + picked.length));
+      for (const kind of subs) {
+        const km = this._qualKm(kind, base);
         const W = kind === 'speed' ? this._speedWorkout(phaseK, base, tp) : this._qualityWorkout(phaseK, base, tp, km);
-        sess.push({ kind: 'quality', km, note: `${W.name} · ${W.sets}`, pace: W.pace });
+        const wr = this._sessionWrap(W, km, tp);
+        sess.push({ kind: 'quality', sub: kind, km, note: `${W.name} · ${W.sets}`, sets: W.sets, min: wr ? wr.totalMin : null, pace: W.pace });
       }
       const easyDays = Math.max(1, rpw - 1 - nQual);
       const used = sess.reduce((t, x) => t + x.km, 0);
@@ -7640,15 +8119,20 @@ class Component extends DCLogic {
     if (restWhy) { for (let i = sess.length - 1; i >= 0; i--) { if (sess[i].kind === 'easy') { sess[i] = { kind: 'rest', km: 0, note: restWhy, pace: '' }; break; } } }
 
     // ---- check off what this week has already covered ----
-    const thisWk = s.runs.filter(r => r._d >= this._startOfWeek(new Date()));
+    const thisWk = wkRuns;
+    if (skipped.some(x => x.kind === 'long') && !thisWk.some(isLong)) sess = sess.filter(x => x.kind !== 'long');
     let longDone = thisWk.some(isLong);
     let qualDone = thisWk.filter(isQual).length;
     let easyDone = thisWk.filter(r => !isLong(r) && !isQual(r)).length;
+    sess.forEach(x => {
+      x.done = false;
+      if (x.kind === 'long' && longDone) { x.done = true; longDone = false; }
+      else if (x.kind === 'quality' && qualDone > 0) { x.done = true; qualDone--; }
+      else if (x.kind === 'easy' && easyDone > 0) { x.done = true; easyDone--; }
+    });
+    const cal = this._weekCal({ sess, coach, s, wt, isLong, isQual, layoff, tp });
     const rows = sess.map(x => {
-      let done = false;
-      if (x.kind === 'long' && longDone) { done = true; longDone = false; }
-      else if (x.kind === 'quality' && qualDone > 0) { done = true; qualDone--; }
-      else if (x.kind === 'easy' && easyDone > 0) { done = true; easyDone--; }
+      const done = x.done;
       const accent = x.kind === 'long' ? '#7ea6c9' : x.kind === 'quality' ? 'var(--accent)' : x.kind === 'rest' ? '#c9b87e' : 'var(--fg-3)';
       return {
         label: x.kind === 'long' ? 'Long run' : x.kind === 'quality' ? 'Quality' : x.kind === 'rest' ? 'Rest' : 'Easy run',
@@ -7673,7 +8157,7 @@ class Component extends DCLogic {
     const plannedKm = sess.reduce((t, x) => t + x.km, 0);
     const doneN = rows.filter(r => r.done).length;
     return {
-      rows,
+      rows, cal,
       phase: layoff ? 'easing back in' : wt.weekPhase,
       summary: `${doneN}/${rows.length} done · ${r1(mi(plannedKm))} mi planned`,
       heatNote, hasHeatNote: !!heatNote, heatColor: heat ? heat.color : 'var(--fg-3)',
@@ -8452,6 +8936,7 @@ class Component extends DCLogic {
           cabinetCats: (Array.isArray(s.cabinetCats) && s.cabinetCats.length) ? s.cabinetCats : prev.cabinetCats,
           prefs: (s.prefs && typeof s.prefs === 'object') ? { ...prev.prefs, ...s.prefs } : prev.prefs,
           raceSync: s.raceSync || prev.raceSync,
+          runSwap: s.runSwap || prev.runSwap,
           ...((s.coachPinSync && this._pinFresh(s.coachPinSync.date, s.coachPinSync.pin)) ? { coachPinDate: s.coachPinSync.date, coachPin: s.coachPinSync.pin, coachPinAt: s.coachPinSync.at || 0 } : {}),
           nutrition: (s.nutrition && typeof s.nutrition === 'object') ? { targets: { ...prev.nutrition.targets, ...(s.nutrition.targets || {}) }, log: (s.nutrition.log && typeof s.nutrition.log === 'object') ? s.nutrition.log : prev.nutrition.log, micros: (s.nutrition.micros && typeof s.nutrition.micros === 'object') ? s.nutrition.micros : prev.nutrition.micros } : prev.nutrition,
         }), () => { this.loadWeather(); this.purgeDemo(); });
@@ -10040,7 +10525,7 @@ class Component extends DCLogic {
       weekBars.push({ km, label: i === 0 ? 'now' : `${i}w` });
     }
     const weekBarsV = weekBars.map(w => ({ h: maxWk ? Math.max(2, Math.round(w.km / maxWk * 100)) + '%' : '2%', label: w.label, mi: this.kmToMi(w.km).toFixed(0), now: w.label === 'now', barColor: w.label === 'now' ? 'var(--accent)' : 'var(--fg-3)' }));
-    const { coach, wplan } = this._pinnedCoach();
+    const pinned = this._pinnedCoach(), { coach, wplan } = pinned;
     const training = this.trainingPaces();
     const mplan = this.marathonPlan();
     const raceCfg = this.raceCfg();
@@ -10054,7 +10539,7 @@ class Component extends DCLogic {
     const loadLabel = rs.acwr ? rs.acwr.toFixed(2) : '—';
     const loadColor = rs.acwr > 1.4 ? 'var(--accent)' : rs.acwr < 0.8 ? '#7ea6c9' : '#9cb3a0';
     const loadNote = rs.acwr > 1.4 ? 'ramping fast' : rs.acwr < 0.8 ? 'detraining' : 'balanced';
-    const runTabsV = [['overview', 'Overview'], ['runs', 'Recent runs'], ['goal', 'Goal'], ['coach', 'Coach']]
+    const runTabsV = [['overview', 'Overview'], ['week', 'Week'], ['runs', 'Recent runs'], ['goal', 'Goal'], ['coach', 'Coach']]
       .map(([k, label]) => ({ key: k, label, active: this.state.runTab === k, ...tabStyle(this.state.runTab === k), onSelect: () => this.setState({ runTab: k }) }));
     const modeOpts = [['maintenance', 'Maintain'], ['rampup', 'Ramp up']]
       .map(([k, label]) => ({ label, ...tabStyle(this.state.running.settings.mode === k), onSelect: () => this.setRunMode(k) }));
@@ -10320,6 +10805,9 @@ class Component extends DCLogic {
         let band = null; try { band = this.paceBand(); } catch (e) {}
         return { today: today || { flags: [], stomachOpts: [] }, paceBand: band || { rows: [] }, hasPaceBand: !!band };
       })(),
+      showRunWeek: this.state.runTab === 'week',
+      wk: (() => { try { return this.weekVals(pinned); } catch (e) { console.warn('week', e); return this.weekVals(null); } })(),
+      onOpenWeek: () => this.openRunning('week'),
       showRunRuns: this.state.runTab === 'runs',
       showRunGoal: this.state.runTab === 'goal',
       showRunCoach: this.state.runTab === 'coach',

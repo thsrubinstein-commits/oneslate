@@ -84,7 +84,8 @@ def saved_pin(today):
     if sync.get("date") != today.isoformat() or not pin.get("coach") or not m or pin.get("v") != int(m[1]):
         return None
     # A rest day stands: it may come from a sick/sore check-in that only the app knows about.
-    if pin["coach"].get("nextType") != "rest":
+    # So does a run you swapped in yourself: new sleep doesn't undo your own choice.
+    if pin["coach"].get("nextType") != "rest" and not pin["coach"].get("swapped"):
         sleep = sb_get("sleep", select="updated_at", date=f"eq.{today.isoformat()}")
         if sleep and sleep[0].get("updated_at") and parse_ts(sleep[0]["updated_at"]).timestamp() * 1000 > (sync.get("at") or 0):
             return None
