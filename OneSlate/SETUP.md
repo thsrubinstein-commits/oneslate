@@ -147,6 +147,12 @@ one runs out. Optional secrets: `GEMINI_MODEL` (force a model), `COACH_DAILY_LIM
 ## Daily run on your Garmin
 
 `.github/workflows/garmin-run.yml` puts today's Inkboard run on your Garmin calendar each
-morning. It uses the same secrets as the sleep sync, so there is nothing new to set up.
-To try it, open Actions → "Garmin daily run" → Run workflow, then sync your watch.
-To stop it, disable that workflow. It only ever deletes workouts it made itself.
+morning. It uses the same Supabase secrets as the sleep sync, plus its own Garmin login:
+
+1. On your computer, run `uv run OneSlate/scripts/garmin_login.py` and sign in.
+2. Paste the line it prints into a repo secret named `GARMIN_LOGIN`.
+3. Actions → "Garmin daily run" → Run workflow, with the test box ticked. Then sync your watch.
+
+The login renews itself. The current one lives in a private Supabase storage bucket
+(`garmin-private`). If it ever ends, do steps 1 and 2 again. To stop the job, disable the
+workflow. It only ever deletes workouts it made itself.

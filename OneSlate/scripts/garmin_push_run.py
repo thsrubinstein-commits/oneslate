@@ -14,7 +14,13 @@ Put today's Inkboard run on the Garmin calendar, so it shows up on the watch.
 It only ever deletes workouts that carry its own marker. It stops once today's run is logged.
 This repo is public, so its Actions logs are too: never print the workout or health data.
 
-Env: same as garmin_sync.py. Optional: RUN_TZ (default America/New_York), DRY_RUN=1 (local
+Garmin login: garmin_login.py makes it once on your own computer, and it goes in the GitHub
+secret GARMIN_LOGIN. Garmin swaps the login for a new one every time it renews, so the current
+one is kept in a private Supabase storage bucket that only the service key can open. Putting a
+new value in GARMIN_LOGIN replaces it.
+
+Env: SUPABASE_URL, SUPABASE_SERVICE_KEY, SUPABASE_USER_ID, GARMIN_LOGIN. Optional: RUN_TZ
+(default America/New_York), TEST_WORKOUT=true (send a small sample workout), DRY_RUN=1 (local
 only: print the workout, don't touch Garmin), CHROMIUM_PATH.
 """
 
@@ -32,13 +38,12 @@ import time
 import urllib.parse
 from zoneinfo import ZoneInfo
 
-import garth
 import requests
-
-import garmin_sync as gs
+from garminconnect import (Garmin, GarminConnectAuthenticationError,
+                           GarminConnectTooManyRequestsError)
 
 # A secret pasted with a line break at the end makes an invalid URL or header.
-for _k in ("SUPABASE_URL", "SUPABASE_SERVICE_KEY", "SUPABASE_USER_ID"):
+for _k in ("SUPABASE_URL", "SUPABASE_SERVICE_KEY", "SUPABASE_USER_ID", "GARMIN_LOGIN"):
     if _k in os.environ:
         os.environ[_k] = os.environ[_k].strip()
 
@@ -46,6 +51,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 TZ_NAME = os.environ.get("RUN_TZ") or "America/New_York"
 TZ = ZoneInfo(TZ_NAME)
 DRY_RUN = os.environ.get("DRY_RUN", "") not in ("", "0", "false")
+TEST = os.environ.get("TEST_WORKOUT", "") == "true"
+BUCKET, LOGIN_FILE = "garmin-private", "login.json"
 PREFIX = "Inkboard: "
 MARKER = "inkboard-auto"
 MILE = 1609.344
@@ -56,9 +63,13 @@ def log(event, **kv):
     print(f"[garmin-run] {event} " + " ".join(f"{k}={v}" for k, v in kv.items()), flush=True)
 
 
-# ------------------------------------------------------------------ Supabase (read only)
+# ------------------------------------------------------------------ Supabase
+def _sb():
+    return os.environ["SUPABASE_URL"].rstrip("/"), os.environ["SUPABASE_SERVICE_KEY"], os.environ["SUPABASE_USER_ID"]
+
+
 def sb_get(table, **params):
-    url, key, uid = gs._sb()
+    url, key, uid = _sb()
     r = requests.get(f"{url}/rest/v1/{table}", params={**params, "user_id": f"eq.{uid}"},
                      headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=30)
     r.raise_for_status()
@@ -101,7 +112,7 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
 def compute_pin(today):
     from playwright.sync_api import sync_playwright
 
-    url, key, uid = gs._sb()
+    url, key, uid = _sb()
     page_src = (ROOT / "index.html").read_text("utf-8")
     page_sb = re.search(r"SB_URL = '(https://([a-z0-9]+)\.supabase\.co)'", page_src)
     server = http.server.ThreadingHTTPServer(
@@ -287,55 +298,141 @@ def build_workout(coach, today):
     return w
 
 
-# ------------------------------------------------------------------ Garmin writes
-def garmin_write(method, path, body=None):
-    """One attempt: repeating a POST could leave two workouts. The next run cleans up."""
+# ------------------------------------------------------------------ Garmin login
+class LoginNeeded(Exception):
+    pass
+
+
+def storage(method, path, **kw):
+    url, key, _ = _sb()
+    headers = {"apikey": key, "Authorization": f"Bearer {key}", **kw.pop("headers", {})}
+    return requests.request(method, f"{url}/storage/v1/{path}", headers=headers, timeout=30, **kw)
+
+
+def _missing(r):
+    """Storage says 'not found' as a 404, or as a 400 with 404 in the body."""
     try:
-        return garth.connectapi(path, method=method, **({"json": body} if body is not None else {}))
-    except Exception as e:  # noqa: BLE001
-        code, resp = gs._status_of(e)
-        if code == 429:
-            raise gs.RateLimited(gs._retry_after(resp))
-        if code in (401, 403):
-            raise gs.AuthError(f"garmin {code}")
-        raise RuntimeError(f"garmin {method} failed ({code or type(e).__name__})") from None
+        return r.status_code == 404 or str(r.json().get("statusCode")) == "404"
+    except ValueError:
+        return False
 
 
-def my_workouts():
+def save_login(data):
+    r = storage("POST", f"object/{BUCKET}/{LOGIN_FILE}", data=json.dumps(data),
+                headers={"Content-Type": "application/json", "x-upsert": "true"})
+    if not r.ok:
+        raise RuntimeError(f"could not save the Garmin login ({r.status_code})")
+
+
+def read_login():
+    """The saved login, or {}. Any error but 'not there' stops the run: falling back to the
+    original login after it has been renewed would make Garmin refuse it."""
+    b = storage("GET", f"bucket/{BUCKET}")
+    if _missing(b):
+        b = storage("POST", "bucket", json={"id": BUCKET, "name": BUCKET, "public": False})
+        if not b.ok:
+            raise RuntimeError(f"could not make the private bucket ({b.status_code})")
+        return {}
+    if not b.ok:
+        raise RuntimeError(f"could not open the private bucket ({b.status_code})")
+    if b.json().get("public") is not False:
+        raise RuntimeError("the login bucket is not private, so it was not used")
+    r = storage("GET", f"object/authenticated/{BUCKET}/{LOGIN_FILE}")
+    if _missing(r):
+        return {}
+    if not r.ok:
+        raise RuntimeError(f"could not read the Garmin login ({r.status_code})")
+    return r.json()
+
+
+class GarminSession:
+    def __init__(self):
+        first = os.environ.get("GARMIN_LOGIN", "")
+        saved = read_login()
+        self.seed = hashlib.sha256(first.encode()).hexdigest() if first else saved.get("seed")
+        same = bool(saved) and saved.get("seed") == self.seed
+        if same and saved.get("rejected"):
+            raise LoginNeeded
+        tokens = saved.get("tokens") if same else first
+        if not tokens:
+            raise LoginNeeded
+        self.client = Garmin().client
+        self.client.loads(tokens)
+        self.saved = tokens if same else None
+
+    def keep(self):
+        """Save the login if Garmin just renewed it."""
+        now = self.client.dumps()
+        if now != self.saved:
+            save_login({"seed": self.seed, "tokens": now})
+            self.saved = now
+
+    def call(self, method, path, params=None, body=None):
+        """One attempt: repeating a POST could leave two workouts. The next run cleans up."""
+        kw = {k: v for k, v in (("params", params), ("json", body)) if v is not None}
+        try:
+            r = self.client.request(method, "connectapi", path, **kw)
+            return r.json() if method != "DELETE" else None
+        except GarminConnectTooManyRequestsError:
+            raise
+        except GarminConnectAuthenticationError as e:
+            if "rejected the token refresh" in str(e):
+                # Remember it, so this fails (and emails) once and not every hour.
+                save_login({"seed": self.seed, "rejected": True})
+                self.saved = self.client.dumps()
+                raise RuntimeError("Garmin ended the saved login: run garmin_login.py again") from None
+            raise RuntimeError("Garmin refused the request (401)") from None
+        except Exception as e:  # noqa: BLE001
+            if "429" in str(e):
+                raise GarminConnectTooManyRequestsError("429") from None
+            code = re.search(r"API Error (\d{3})", str(e))
+            raise RuntimeError(f"garmin {method} failed ({code[1] if code else type(e).__name__})") from None
+        finally:
+            self.keep()
+
+
+# ------------------------------------------------------------------ Garmin calendar
+def my_workouts(g):
     """[(id, last line of description)] for workouts this script made, and no others."""
-    rows = gs.garmin_call("/workout-service/workouts", params={
+    rows = g.call("GET", "/workout-service/workouts", params={
         "start": 0, "limit": 100, "orderBy": "CREATED_DATE", "orderSeq": "DESC"}) or []
     out = []
     for r in rows:
         if (r.get("workoutName") or "").startswith(PREFIX):
-            full = gs.garmin_call(f"/workout-service/workout/{int(r['workoutId'])}")
+            full = g.call("GET", f"/workout-service/workout/{int(r['workoutId'])}")
             last = (full.get("description") or "").strip().rsplit("\n", 1)[-1]
             if re.fullmatch(MARKER + r" \d{4}-\d\d-\d\d [0-9a-f]{10}", last):
                 out.append((int(r["workoutId"]), last))
     return out
 
 
-def put_on_garmin(workout, today):
-    gs.authenticate()
-    mine = my_workouts()
+def put_on_garmin(g, workout, today):
+    mine = my_workouts(g)
     want = workout["description"].rsplit("\n", 1)[-1] if workout else None
     keep = next((i for i, last in mine if last == want), None)
     if workout and keep is None:
-        made = garmin_write("POST", "/workout-service/workout", workout)
-        new_id = int(made["workoutId"])
+        new_id = int(g.call("POST", "/workout-service/workout", body=workout)["workoutId"])
         try:
-            garmin_write("POST", f"/workout-service/schedule/{new_id}", {"date": today.isoformat()})
+            g.call("POST", f"/workout-service/schedule/{new_id}", body={"date": today.isoformat()})
         except Exception:
             # Off the calendar it is useless, and the next run would take it for done.
             try:
-                garmin_write("DELETE", f"/workout-service/workout/{new_id}")
+                g.call("DELETE", f"/workout-service/workout/{new_id}")
             except Exception:  # noqa: BLE001
                 log("cleanup_failed")
             raise
     for i, _ in mine:          # yesterday's, or an older version of today's
         if i != keep:
-            garmin_write("DELETE", f"/workout-service/workout/{i}")
+            g.call("DELETE", f"/workout-service/workout/{i}")
     log("done", result="unchanged" if keep else "updated")
+
+
+SAMPLE = {
+    "nextType": "workout", "nextLabel": "2 mi", "nextTypeLabel": "Workout",
+    "headline": "Test workout. Don't run this one.",
+    "body": "Session: Test workout. Warm up 5 min easy, then 2 × 400m @ easy pace, 90s jog recovery "
+            "(9:00–9:30 /mi), then 5 min easy cool-down.",
+}
 
 
 def in_window(now):
@@ -348,30 +445,36 @@ def main():
     today = now.date()
     if not in_window(now):
         return log("skip", reason="outside_3am_to_noon")
-    if ran_today(today):
+    if not TEST and ran_today(today):
         return log("skip", reason="already_ran_today")
-    state = gs.read_state()
-    nxt = state.get("next_allowed_sync_at")
-    if state.get("source_status") == "rate_limited" and nxt and gs.now_utc() < parse_ts(nxt):
-        return log("skip", reason="garmin_rate_limited")
-    if not sb_get("runs", select="id", limit="1"):
-        return log("skip", reason="no_runs_yet")
-    coach = saved_pin(today)
-    log("plan", source="app" if coach else "computed")
+    if not DRY_RUN:
+        try:
+            garmin = GarminSession()
+        except LoginNeeded:
+            return log("skip", reason="garmin_login_needed")
+    if TEST:
+        coach = SAMPLE
+    else:
+        if not sb_get("runs", select="id", limit="1"):
+            return log("skip", reason="no_runs_yet")
+        coach = saved_pin(today)
+        log("plan", source="app" if coach else "computed")
     workout = build_workout(coach or compute_pin(today), today)
     if DRY_RUN:
         if os.environ.get("GITHUB_ACTIONS"):
             return log("dry_run", note="workout_hidden_in_public_logs")
         return print(json.dumps(workout, indent=2, ensure_ascii=False))
     try:
-        put_on_garmin(workout, today)
-    except gs.RateLimited:
+        put_on_garmin(garmin, workout, today)
+    except GarminConnectTooManyRequestsError:
         log("skip", reason="garmin_rate_limited")
+        if TEST:
+            sys.exit(1)
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:  # noqa: BLE001  (short message only: a traceback could show data)
-        log("failed", error=type(e).__name__, detail=str(e)[:120] if isinstance(e, (RuntimeError, gs.AuthError)) else "")
+        log("failed", error=type(e).__name__, detail=str(e)[:120] if isinstance(e, RuntimeError) else "")
         sys.exit(1)

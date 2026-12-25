@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: "17 5-16 * * *"  # UTC
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a small sample workout (even if you've already run)"
+        type: boolean
+        default: false
 
 concurrency:
   group: garmin-run
@@ -29,13 +34,12 @@ jobs:
           python-version: "3.12"
       - name: Install deps
         run: |
-          pip install -r OneSlate/scripts/requirements.txt playwright
+          pip install garminconnect==0.3.23 requests playwright
           playwright install --with-deps chromium
       - name: Put today's run on Garmin
         env:
-          GARMIN_TOKEN_BASE64: ${{ secrets.GARMIN_TOKEN_BASE64 }}
-          GARMIN_EMAIL:        ${{ secrets.GARMIN_EMAIL }}
-          GARMIN_PASSWORD:     ${{ secrets.GARMIN_PASSWORD }}
+          GARMIN_LOGIN:        ${{ secrets.GARMIN_LOGIN }}
+          TEST_WORKOUT:        ${{ inputs.test }}
           SUPABASE_URL:        ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_USER_ID:    ${{ secrets.SUPABASE_USER_ID }}
