@@ -37,6 +37,11 @@ import requests
 
 import garmin_sync as gs
 
+# A secret pasted with a line break at the end makes an invalid URL or header.
+for _k in ("SUPABASE_URL", "SUPABASE_SERVICE_KEY", "SUPABASE_USER_ID"):
+    if _k in os.environ:
+        os.environ[_k] = os.environ[_k].strip()
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TZ_NAME = os.environ.get("RUN_TZ") or "America/New_York"
 TZ = ZoneInfo(TZ_NAME)
