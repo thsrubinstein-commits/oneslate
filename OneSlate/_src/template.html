@@ -6822,7 +6822,14 @@ class Component extends DCLogic {
     // longest run in the last 21 days — anchors long-run progression to what the legs have actually done
     const cut21 = new Date(now.getTime() - 21 * 864e5);
     const longestRecentKm = runs.filter(r => r._d >= cut21).reduce((m, r) => Math.max(m, r.distance_km || 0), 0);
-    return { runs, weekKm, lastWeekKm, monthKm, last7, last28, daysSince, weeksActive, streak, acwr,
+    // biggest completed week of the last 4
+    let peakWeekKm = 0;
+    for (let i = 1; i <= 4; i++) {
+      const a = new Date(wkStart); a.setDate(a.getDate() - 7 * i);
+      const b = new Date(a); b.setDate(b.getDate() + 7);
+      peakWeekKm = Math.max(peakWeekKm, sum(a, b));
+    }
+    return { runs, peakWeekKm, weekKm, lastWeekKm, monthKm, last7, last28, daysSince, weeksActive, streak, acwr,
       runsPerWk, longestRecentKm, avgWeekKm: last28 / 4, lastRun: runs[0] || null, treadmill };
   }
 
@@ -6980,10 +6987,11 @@ class Component extends DCLogic {
   }
 
   // ---- weekly volume target + phase (shared by the coach and the week plan so they always agree) ----
-  // Growth is capped at ≤10% week-over-week; a long-run step-up counts against that same budget so a
-  // mileage jump and a long-run PR never stack in the same week; a down week is scheduled proactively
-  // every 3–4 weeks instead of waiting to be asked; and progression is gated on the HR-at-easy-pace
-  // trend — if easy-pace HR is drifting up, hold or back off even if load/ACWR look fine. ----
+  // Builds from the best week you've recently PROVEN, not from last week or the 4-week average. Growing
+  // from last week meant a down week or one exam week reset the build (8 mi one week → 9 mi target the
+  // next), and three +10% weeks followed by a cut netted out to no growth at all. Pattern: about +8% a
+  // week, every 4th week down 25%, then pick up from where the build left off. One night's sleep never
+  // changes the week's target. That only changes the day. ----
   _weekTarget(s, goalKm, ready, mp) {
     const wkStart = this._startOfWeek(new Date());
     const weekKmAt = back => {
@@ -6992,60 +7000,71 @@ class Component extends DCLogic {
       return s.runs.filter(r => r._d >= a && r._d < b).reduce((t, r) => t + (r.distance_km || 0), 0);
     };
     const doneKm = weekKmAt(0);
-    const prev = [weekKmAt(1), weekKmAt(2), weekKmAt(3)];
-    const wk4 = weekKmAt(4);
+    const prev = [1, 2, 3, 4].map(weekKmAt);
     const base = s.avgWeekKm || s.last7 || goalKm * 0.6;
-    const building3 = prev[0] > prev[1] * 1.02 && prev[1] > prev[2] * 1.02 && prev[2] > 0; // 3 straight builds → cut back
+    const recentPeak = Math.max(...prev);
+    // proven volume: a week counts in full for two weeks (so a down week doesn't lower it), then fades
+    let anchor = Math.max(...prev.map((w, i) => w * [1, 1, 0.9, 0.8][i])) || base;
+    if (!prev[0] && !prev[1]) anchor *= 0.7; // two empty weeks: rebuild from lower
+    // three building weeks in a row with no cutback → this one is the down week
+    const dueForDownWeek = prev.every(w => w > 0) && prev.slice(0, 3).every((w, i) => w > prev[i + 1] * 0.93);
 
-    // proactively due for a down week? true once ~3-4 weeks have climbed with no real cutback yet.
-    // Checked against the PEAK of the last 4 completed weeks (not just adjacent pairwise deltas) —
-    // chaining pairwise comparisons can miss a real cutback when a nearby week is itself irregular
-    // for an unrelated reason, which was letting a down week get scheduled again the very next week
-    // right after one had just happened. A wider net (15% off the peak, checked against every one of
-    // the last 4 weeks) plus requiring last week to have actually grown, not just been non-zero,
-    // closes that gap.
-    const priorFour = [prev[0], prev[1], prev[2], wk4];
-    const recentPeak = Math.max(...priorFour);
-    const hadDownRecently = recentPeak > 0 && priorFour.some(w => w > 0 && w <= recentPeak * 0.85);
-    const lastWeekGrew = prev[1] > 0 && prev[0] >= prev[1] * 0.97; // last week wasn't itself a pullback
-    const climbedStreak = prev[0] > 0 && prev[1] > 0 && prev[2] > 0 && !hadDownRecently && lastWeekGrew;
-    const dueForDownWeek = climbedStreak && base > goalKm * 0.4;
-
-    // HR-at-easy-pace trend gates progression regardless of what load/ACWR say.
+    // HR-at-easy-pace trend gates growth regardless of what the mileage says.
     const hrTrend = this._hrEfficiencyTrend(s);
     const hrOk = !hrTrend || hrTrend.flatOrImproving;
+
+    const wtr = mp && mp.weeksToRace != null && this.raceCfg().dist === 'marathon' ? mp.weeksToRace : null;
+    // with a marathon on the calendar the build aims for at least 40 mi, even if the weekly goal is set lower
+    const peakKm = wtr != null ? Math.max(goalKm, 40 / 0.621371) : goalKm;
 
     let targetKm, weekPhase, weekPhaseColor;
     // Marathon taper: the last 3 weeks drop volume every week (about 80%, 65%, then 45% of the
     // peak week) while keeping some quality. No taper week is allowed to exceed the one before.
-    const wtr = mp && mp.weeksToRace != null && this.raceCfg().dist === 'marathon' ? mp.weeksToRace : null;
     if (wtr != null && wtr <= 3 && recentPeak > 0) {
       const frac = wtr >= 3 ? 0.82 : wtr === 2 ? 0.67 : 0.45;
       targetKm = Math.min(recentPeak * frac, prev[0] > 0 ? prev[0] : recentPeak);
       weekPhase = `taper · ${Math.round(frac * 100)}% of peak`; weekPhaseColor = '#7ea6c9';
-    } else if (dueForDownWeek || (building3 && !hadDownRecently && base > goalKm * 0.5)) {
-      targetKm = base * 0.75; weekPhase = 'deload week'; weekPhaseColor = '#c9b87e';
-    } else if (!hrOk && base < goalKm * 0.98) {
-      targetKm = Math.max(base, doneKm); weekPhase = 'holding — HR drifting, let it settle'; weekPhaseColor = '#c9b87e';
-    } else if (s.weeksActive >= 3 && base < goalKm * 0.98 && (ready == null || ready >= 45)) {
-      const lastWk = prev[0] > 0 ? prev[0] : base;
-      const longNow = this._longTargetKm(s, base, mp);
-      const longGrowthKm = Math.max(0, longNow - (s.longestRecentKm || 0));
-      const capKm = lastWk * 1.10; // ≤10% week-over-week, full stop
-      // a long-run step-up this week IS the week's stressor budget — don't stack extra growth on top.
-      targetKm = longGrowthKm > 0.15
-        ? Math.min(goalKm, capKm, lastWk + longGrowthKm)
-        : Math.min(goalKm, capKm);
-      weekPhase = longGrowthKm > 0.15 ? 'building — long run step up' : `building +${Math.max(1, Math.round((targetKm / lastWk - 1) * 100))}%`;
-      weekPhaseColor = 'var(--accent)';
-    } else if (base >= goalKm * 0.98) {
-      targetKm = goalKm; weekPhase = 'at goal · maintain'; weekPhaseColor = '#9cb3a0';
+    } else if (dueForDownWeek && base > goalKm * 0.4 && wtr !== 4) { // week 4 out is the peak, and the taper follows it
+      targetKm = prev[0] * 0.75; weekPhase = 'deload week'; weekPhaseColor = '#c9b87e';
+    } else if (anchor >= peakKm * 0.98) {
+      targetKm = peakKm; weekPhase = wtr != null ? 'peak · hold it here' : 'at goal · maintain'; weekPhaseColor = '#9cb3a0';
+    } else if (!hrOk) {
+      targetKm = anchor; weekPhase = 'holding — HR drifting, let it settle'; weekPhaseColor = '#c9b87e';
+    } else if (s.weeksActive >= 3) {
+      targetKm = Math.min(peakKm, anchor * 1.08);
+      weekPhase = `building +${Math.max(1, Math.round((targetKm / anchor - 1) * 100))}%`; weekPhaseColor = 'var(--accent)';
     } else {
-      targetKm = Math.max(base, doneKm); weekPhase = 'holding — build consistency'; weekPhaseColor = 'var(--fg-3)';
+      targetKm = anchor; weekPhase = 'holding — build consistency'; weekPhaseColor = 'var(--fg-3)';
     }
     const remainKm = Math.max(0, targetKm - doneKm);
     const weekPct = Math.max(0, Math.min(100, Math.round((doneKm / (targetKm || 1)) * 100)));
-    return { targetKm, weekPhase, weekPhaseColor, base, doneKm, remainKm, weekPct, building3, dueForDownWeek, hrTrend };
+    // last 7 days against the volume you're built for. Over 1.3 is a real spike. (The 4-week ratio
+    // read a normal week after a light one as a spike, so it's shown but doesn't steer the plan.)
+    const load = s.last7 / (Math.max(targetKm, anchor) || 1);
+    return { targetKm, weekPhase, weekPhaseColor, base, doneKm, remainKm, weekPct, load, dueForDownWeek, hrTrend };
+  }
+  // ---- how the week's miles split up (shared by the coach and the week plan). Whatever the long run
+  // and workout don't use is spread over easy runs, so easy and recovery days grow with the week
+  // instead of sitting at a fixed 2.5 mi. A second workout only goes in when plenty of easy miles
+  // are left around it. ----
+  _weekSplit(s, wt, mp) {
+    const M = 1 / 0.621371, base = wt.base, deload = /deload/.test(wt.weekPhase), wk0 = this._startOfWeek(new Date());
+    const taper = this._phaseKey(mp) === 'taper', raceWk = taper && mp.weeksToRace <= 1;
+    const longThresh = this._longThreshKm(s, base, mp, deload);
+    const didLong = s.runs.filter(r => r._d >= wk0 && (r.type === 'long' || r.type === 'race' || (r.distance_km || 0) >= longThresh));
+    const longKm = didLong.length ? Math.max(...didLong.map(r => r.distance_km || 0)) : raceWk ? 0 : this._longTargetKm(s, base, mp, deload);
+    const wantQual = !deload && base >= 26 &&
+      ((mp && mp.weeksToRace != null) || this.state.running.settings.mode === 'rampup' || base >= 40);
+    const first = this._qualityMix(wk0)[0];
+    const room1 = wt.targetKm - longKm - (wantQual ? this._qualKm(first, base, mp) : 0);
+    const room2 = wt.targetKm - longKm - this._qualKm('tempo', base, mp) - this._qualKm('speed', base, mp);
+    const two = wantQual && !taper && (!wt.hrTrend || wt.hrTrend.flatOrImproving) && room2 >= 12 * M;
+    const nQual = wantQual ? (two ? 2 : 1) : 0, room = two ? room2 : room1;
+    const nEasy = Math.max(1, Math.min(4, Math.round(room / Math.max(3 * M, wt.targetKm * 0.13))));
+    const per = room / nEasy, clamp = (x, lo, hi) => Math.max(lo * M, Math.min(hi * M, x));
+    return { longKm, nQual, nEasy, runs: (longKm ? 1 : 0) + nQual + nEasy, raceWk,
+      perKm: clamp(per, 3, 8), easyKm: clamp(per * 1.1, 3.5, 8),
+      recKm: Math.max(3 * M, Math.min(per * 0.85, wt.targetKm * 0.15, 5.5 * M)) };
   }
 
   // ---- recommended long-run distance (km): progress ~1 mi past your recent longest, capped at the
@@ -7070,6 +7089,7 @@ class Component extends DCLogic {
       ? (longShareHigh ? recentLongKm : Math.max(recentLongKm, Math.min(longGoalKm, recentLongKm + 1.6))) // hold flat if >40% of the week (no active race target); else grow ~1 mi/wk toward the goal
       : Math.min(longGoalKm, Math.max(11.3, base * 0.35));                 // no recent long → conservative start
     longKm = Math.min(longKm, 42);
+    if (hasRaceTarget) longKm = Math.min(longKm, longGoalKm); // the taper has to be able to shorten it
     // never more than 10% past the longest run of the last 30 days (single-run jumps are the
     // biggest injury signal), matching the "max any run" shown on the Today panel
     const cap30 = this.runCap(s);
@@ -7398,7 +7418,7 @@ class Component extends DCLogic {
   // logged run, or a feel check-in — never on the clock or the weather alone. ----
   // bump when the coach's decision logic changes, so a pin made by older logic today is recomputed
   // instead of being served (or adopted from another device) for the rest of the day
-  get COACH_PIN_V() { return 9; }
+  get COACH_PIN_V() { return 10; }
   _pinFresh(date, pin) { return date === this.todayKey() && !!pin && pin.v === this.COACH_PIN_V; }
   _refreshCoachPin() {
     try {
@@ -7471,7 +7491,10 @@ class Component extends DCLogic {
   _runName(kind, sub) {
     return kind === 'long' ? 'Long run' : kind === 'rest' ? 'Rest' : (kind === 'quality' || kind === 'workout') ? (sub === 'speed' ? 'Speed' : 'Tempo') : 'Easy run';
   }
-  _qualKm(sub, base) { return sub === 'speed' ? Math.min(Math.max(base * 0.20, 6), 11) : Math.min(Math.max(base * 0.28, 8), 16); }
+  _qualKm(sub, base, mp) {
+    const km = sub === 'speed' ? Math.min(Math.max(base * 0.20, 6), 11) : Math.min(Math.max(base * 0.28, 8), 16);
+    return this._phaseKey(mp) !== 'taper' ? km : Math.min(km, mp.weeksToRace <= 1 ? 8 : 11); // short and sharp in the taper
+  }
   // which of the week's tempo/speed pair is done, and which is up next. A run on a swapped day counts
   // as what you swapped to, otherwise they go in the week's order.
   _qualOrder(wkStart, wkRuns) {
@@ -7525,10 +7548,20 @@ class Component extends DCLogic {
     }
     // ---- days ahead ----
     const F = days.slice(todayI + 1), slot = {};
+    const rc = this.raceCfg(), raceKey = rc.dist === 'marathon' && rc.date ? rc.date : '9999';
+    const back = n => { if (raceKey === '9999') return raceKey; const x = this.parseKey(raceKey); x.setDate(x.getDate() - n); return this.keyOf(x); };
+    const stopKey = raceKey < this.todayKey() ? '9999' : back(2), eveKey = back(1);
     F.forEach(d => { const f = fixes[d.key]; if (f && hard(f.kind)) { const j = left.findIndex(x => x.kind === f.kind && (f.kind !== 'quality' || x.sub === f.sub)); if (j >= 0) { slot[d.i] = left.splice(j, 1)[0]; d.fixed = true; } } });
     const lastOf = pred => s.runs.reduce((m, r) => pred(r) ? Math.max(m, idx(r._d)) : m, -99);
     let h0 = lastOf(r => isLong(r) || isQual(r)), l0 = lastOf(isLong);
     if (!T.done && hard(T.kind)) { h0 = todayI; if (T.kind === 'long') l0 = todayI; }
+    if (!layoff) {
+      // easy runs only go on days the week still has miles for (3 mi each at least)
+      const spent = days.reduce((t, d) => t + (d.done ? d.km : 0), 0) + (T.done ? 0 : T.km || 0);
+      const open = wt.targetKm - spent - [...left, ...Object.values(slot)].reduce((t, x) => t + (x.kind === 'easy' ? 0 : x.km), 0);
+      const fits = open < 2.4 ? 0 : Math.max(1, Math.floor(open / 4.83 + 0.05)); let n = 0;
+      left = left.filter(x => x.kind !== 'easy' || ++n <= fits);
+    }
     const pool = {}; left.forEach(x => { const k = x.kind + (x.sub || ''); (pool[k] = pool[k] || []).push(x); });
     const keys = Object.keys(pool), OMIT = { long: 60, quality: 40, easy: 8 };
     const isRest0 = !T.done && T.kind === 'rest';
@@ -7550,6 +7583,7 @@ class Component extends DCLogic {
         }
         cur[d.i] = x; walk(n + 1, cost + c, lh, ll, false, cur); delete cur[d.i];
       };
+      if (d.key >= stopKey) return walk(n + 1, cost, lastHard, lastLong, true, cur); // race eve onward: nothing to place
       if (slot[d.i]) return put(slot[d.i]);
       keys.forEach(k => { if (pool[k].length) { const x = pool[k].pop(); put(x); pool[k].push(x); } });
       const next = slot[d.i + 1];
@@ -7563,7 +7597,7 @@ class Component extends DCLogic {
     const easies = used.filter(x => x.kind === 'easy');
     if (easies.length && !layoff) {
       const room = wt.targetKm - doneKm - todayKm - used.filter(x => x.kind !== 'easy').reduce((t, x) => t + x.km, 0);
-      const per = Math.max(4.8, Math.min(room / easies.length, Math.max(6, wt.base * 0.26)));
+      const per = Math.max(4.83, Math.min(room / easies.length, 12.9));
       easies.forEach(x => { x.km = per; });
     }
     const warns = [];
@@ -7571,7 +7605,8 @@ class Component extends DCLogic {
     const dn = i => days[i] ? at(i).toLocaleDateString('en-US', { weekday: 'long' }) : 'last week';
     F.forEach(d => {
       const x = plan[d.i];
-      if (!x) { d.kind = 'rest'; d.label = 'Rest'; d.km = 0; return; }
+      if (d.key === eveKey) { Object.assign(d, { kind: 'easy', label: 'Shakeout', km: 3.22 }); return; }
+      if (!x) { d.kind = 'rest'; d.label = d.key === raceKey ? 'Race day' : 'Rest'; d.km = 0; return; }
       Object.assign(d, { kind: x.kind, sub: x.sub || null, label: this._runName(x.kind, x.sub), km: x.km, pace: x.pace || '', note: x.kind === 'quality' ? x.sets : x.kind === 'long' && /marathon pace/.test(x.note) ? x.note : '' });
       if (Z) d.min = x.min || Math.round(mi(x.km) * (x.kind === 'long' ? Z.easy - 17 : Z.easy) / 60);
       if (!hard(x.kind)) return;
@@ -7730,6 +7765,7 @@ class Component extends DCLogic {
     const wt = this._weekTarget(s, goalKm, ready, mp);
     const { targetKm, weekPhase, weekPhaseColor, base, doneKm, remainKm, weekPct } = wt;
     const deloadWeek = /deload/.test(weekPhase);
+    const split = this._weekSplit(s, wt, mp), { easyKm, recKm, raceWk } = split;
     const wkStart = this._startOfWeek(new Date());
 
     // ---- what has this week already covered? ----
@@ -7744,12 +7780,9 @@ class Component extends DCLogic {
     const parkedLong = parked.some(k => fixes[k].kind === 'long'), parkedQual = parked.some(k => fixes[k].kind === 'quality');
     const hardTomorrow = parked[0] === this.relKey(1);
     const didLong = thisWk.some(r => r.type === 'long' || r.type === 'race' || (r.distance_km || 0) >= longThreshKm);
-    const hadLong = didLong || skipped.some(x => x.kind === 'long');
-    // speed work is a regular part of the week now: target 2 quality sessions (tempo + speed) once
-    // frequency/volume support it, gated on the same HR-efficiency trend as volume progression.
-    const rpwBC = Math.max(3, Math.min(6, Math.round(s.runsPerWk || 4)));
-    const hrTrendGoodBC = !wt.hrTrend || wt.hrTrend.flatOrImproving;
-    const qualityTarget = (rpwBC >= 5 && base >= 32 && hrTrendGoodBC && this._phaseKey(mp) !== 'taper') ? 2 : 1;
+    const hadLong = raceWk || didLong || skipped.some(x => x.kind === 'long');
+    const qualityTarget = Math.max(1, split.nQual);
+    const daysToRace = mp && mp.weeksToRace != null && this.raceCfg().dist === 'marathon' ? this._relDays(this.raceCfg().date) : 99;
     const qualDoneCount = thisWk.filter(r => r.type === 'workout').length;
     const hadQuality = qualDoneCount + skipped.filter(x => x.kind === 'quality').length >= qualityTarget;
     const days = s.daysSince == null ? 99 : s.daysSince;
@@ -7772,11 +7805,13 @@ class Component extends DCLogic {
     const daysSinceLong = lastLongR ? todayIdx - dayIdx(lastLongR._d) : 99;
     const daysSinceHard = lastHardR ? todayIdx - dayIdx(lastHardR._d) : 99;
     const daysLeftWk = 7 - ((new Date().getDay() + 6) % 7);            // incl. today: Mon=7 … Sun=1
-    const runsLeftWk = Math.max(1, Math.min(daysLeftWk, rpwBC - thisWk.length));
+    const runsLeftWk = Math.max(1, Math.min(daysLeftWk, split.runs - thisWk.length));
     const longUrgent = !hadLong && (runsLeftWk <= 1 || daysLeftWk <= 2); // last real chance this week
     const longSpaced = daysSinceLong >= (longUrgent ? 4 : 5);            // ~a week between long runs
     const hardSpaced = daysSinceHard >= 2;                               // 48h clear of any hard day
-    const qualityGate = !deloadWeek && !hadQuality && !parkedQual && ((highReady && s.acwr < 1.3) || (ready == null && s.acwr < 1.2 && (s.runsPerWk || 0) >= 4 && base >= 26 && ((mp && mp.weeksToRace != null) || this.state.running.settings.mode === 'rampup' || base >= 40)));
+    const qualityGate = !deloadWeek && daysToRace >= 4 && !hadQuality && !parkedQual && wt.load < 1.2
+      && remainKm - (hadLong ? 0 : split.longKm) >= this._qualKm(this._qualityMix(wkStart)[0], base, mp) * 0.6 // the week still has the miles for it
+      && (highReady || (ready == null && split.nQual > 0));
     // quality first when the week still has room for quality → easy → long
     const qualityFirst = qualityGate && !longUrgent && runsLeftWk >= 3 && daysLeftWk >= 3;
     const longWindow = !hadLong && !parkedLong && !hardTomorrow && longSpaced && hardSpaced && remainKm > base * 0.25 && (ready == null || ready >= 55);
@@ -7784,13 +7819,22 @@ class Component extends DCLogic {
     // don't spend the day before an owed long run on a hard session
     const protectLong = hardTomorrow || (!hadLong && !longNow && daysLeftWk <= 2);
 
+    // what's left for easy running once the long run and workout still owed are set aside
+    const owedKm = (hadLong ? 0 : split.longKm) + (hadQuality || !split.nQual || daysLeftWk <= 2 ? 0 : this._qualKm(this._qualOrder(wkStart, thisWk).left[0], base, mp));
+    const easyRoomKm = targetKm - doneKm - owedKm;
+    const daysRunWk = new Set(thisWk.map(r => this.keyOf(r._d))).size;
+    const milesIn = easyRoomKm < 2.4 || daysRunWk >= 6;
+    // never under 3 mi. If the miles left over are too few for a run of their own, they go on this one,
+    // otherwise every week ends a mile short and the build stalls.
+    const fitEasy = km => Math.max(4.83, Math.min(easyRoomKm - km < 2.4 ? km * 1.4 : km, easyRoomKm));
+
     // ---- pick the next run: readiness-gated, progression-driven ----
     let headline, body, nextKm, nextType, push, sub = null, W = null, wrap = null;
     // a workout day's distance, session and write-up. The Garmin script reads the "Session: …" sentence.
     const workoutDay = (kind, openLine) => {
       const tpQ = this.trainingPaces();
       nextType = 'workout'; sub = kind;
-      nextKm = this._qualKm(kind, base);
+      nextKm = this._qualKm(kind, base, mp);
       if (runCapKm) nextKm = Math.min(nextKm, runCapKm);
       W = kind === 'speed' ? this._speedWorkout(this._phaseKey(mp), base, tpQ) : this._qualityWorkout(this._phaseKey(mp), base, tpQ, nextKm);
       wrap = this._sessionWrap(W, nextKm, tpQ);
@@ -7810,10 +7854,10 @@ class Component extends DCLogic {
     const twoHard = recentHard >= 2;
     const restReason = feel === 'sick'
       ? `You flagged feeling unwell today, so rest IS the training. Running while ill deepens the hole and can push a head cold into your chest. Take the day fully off — no run, no cross-training — and ease back with a short easy run once symptoms clear.`
-      : (feel === 'sore' && (yesterdayHard || s.acwr > 1.3 || lowReady))
+      : (feel === 'sore' && (yesterdayHard || wt.load > 1.15 || lowReady))
       ? `You flagged lingering soreness while carrying load${lowReady ? ' with recovery under baseline' : ''}. Take a true rest day so it clears before it becomes a niggle — the adaptation happens on the day off, not by grinding through it.`
-      : (lowReady && (s.acwr > 1.5 || yesterdayHard))
-      ? `Recovery is low (${ready}/100)${s.acwr > 1.5 ? ' and your 7-day load has spiked' : ', the day after a hard session'}. Fatigue is stacking faster than you're absorbing it — a full rest day (not an easy run) lets it catch up, so your next quality day is actually quality.`
+      : (lowReady && (wt.load > 1.3 || yesterdayHard))
+      ? `Recovery is low (${ready}/100)${wt.load > 1.3 ? ' and your 7-day load has spiked' : ', the day after a hard session'}. Fatigue is stacking faster than you're absorbing it — a full rest day (not an easy run) lets it catch up, so your next quality day is actually quality.`
       : twoHard
       ? `That's two hard days back to back. A full rest day here protects your next workout — a third hard day in a row is how easy miles quietly turn into junk miles and injuries.`
       : null;
@@ -7823,33 +7867,48 @@ class Component extends DCLogic {
       headline = feel === 'sick' ? 'Rest and recover' : 'Rest day';
       body = restReason;
       push = ['rest', '#c9b87e'];
+    } else if (daysToRace <= 2) {
+      const race = daysToRace === 0, off = daysToRace === 2;
+      nextType = race || off ? 'rest' : 'easy'; nextKm = race || off ? 0 : 3.22;
+      headline = race ? 'Race day' : off ? 'Rest up, race in 2 days' : 'Shakeout, race tomorrow';
+      body = race ? 'Nothing left to train. Start easy, stick to your fueling, and save the push for after mile 20.'
+        : off ? 'Feet up today. The work is done, so eat plenty of carbs and get to bed early.'
+        : 'Just 2 very easy miles to stay loose. Lay your gear out and get to bed early.';
+      push = ['race', 'var(--accent)'];
     } else if (!longToday && days >= 7) {
       // A few days off (busy week, exams, travel) costs basically no fitness, so under a week
       // the normal plan runs, workouts included. Only a week+ off gets an easy first run back.
       nextType = 'easy';
       const rust = days >= 14 ? 'reset' : 'faded';
       nextKm = rust === 'reset' ? Math.max(3.5, Math.min(5, base * 0.10))
-             : rust === 'faded' ? Math.max(4, Math.min(6, base * 0.11))
-             : Math.max(4, Math.min(7, base * 0.13));
+             : recKm;
       headline = `${days} days off — ease back in`;
       body = rust === 'reset'
-        ? `You haven't run in ${days} days, so some fitness has faded. Restart with a short, easy ${r1(mi(nextKm))} mi — don't chase old paces. The coach rebuilds you toward ${r1(mi(goalKm))} mi/wk at ~8%/week from here; skip the long run and workouts until you've logged a few easy days.`
+        ? `You haven't run in ${days} days, so some fitness has faded. Restart with a short, easy ${r1(mi(nextKm))} mi — don't chase old paces. The coach rebuilds you at ~8%/week from here; skip the long run and workouts until you've logged a few easy days.`
         : `You're back after ${days} days off. Make today an easy ${r1(mi(nextKm))} mi to shake the rust off. After that the normal plan picks back up, workouts included.`;
       push = ['ease in', 'var(--fg-2)'];
-    } else if (!longToday && lowReady && days <= 6) {
-      nextType = 'easy'; nextKm = Math.max(3.5, Math.min(6.5, base * 0.1));
+    } else if (!longToday && lowReady && days <= 6 && !milesIn) {
+      nextType = 'easy'; nextKm = Math.min(recKm, 6.44); // 30–40 min
       headline = `Recovery low (${ready}/100) — hold back`;
       body = `Your body is under-recovered today${readyPart ? ' (' + readyPart + ')' : ''}. Rest, or keep it a short easy shakeout — progression is built by absorbing training, not forcing it. Push again once recovery climbs back to baseline.`;
       push = ['recover', '#c9b87e'];
-    } else if (!longToday && s.acwr > 1.5) {
-      nextType = 'easy'; nextKm = Math.max(5, base * 0.14);
+    } else if (!longToday && wt.load > 1.3 && !milesIn) {
+      nextType = 'easy'; nextKm = recKm;
       headline = 'Load spiking — absorb it';
-      body = `Your last 7 days (${r1(mi(s.last7))} mi) sit well above your 4-week average (${r1(mi(base))} mi). Keep the next one easy and short — injuries cluster after ramps this fast. Let the load settle before adding more.`;
+      body = `Your last 7 days (${r1(mi(s.last7))} mi) sit well above the ${r1(mi(targetKm))} mi this week calls for. Keep the next one easy and short — injuries cluster after ramps this fast. Let the load settle before adding more.`;
       push = ['ease up', 'var(--accent)'];
+    } else if (!longToday && milesIn && !longNow && !(qualityGate && hardSpaced && !protectLong)) {
+      nextType = 'rest'; nextKm = 0;
+      const saving = !hadLong && remainKm > 2.4;
+      headline = saving ? 'Rest up for the long run' : "Rest day, this week's miles are in";
+      body = saving
+        ? `Your easy miles are done. What's left of this week's ${r1(mi(targetKm))} mi is for the long run, so rest today and take fresh legs into it.`
+        : `You've run ${r1(mi(doneKm))} mi against a ${r1(mi(targetKm))} mi target. Extra miles now would come out of next week's build, so take the day off.`;
+      push = ['rest', '#c9b87e'];
     } else if (!longToday && yesterdayHard) {
-      nextType = 'easy'; nextKm = Math.max(4, base * 0.13);
+      nextType = 'easy'; nextKm = fitEasy(recKm);
       headline = 'Recovery day';
-      body = `Yesterday was a ${s.lastRun.type === 'long' ? 'long run' : 'harder session'}. Follow it with an easy, conversational run (or rest) so the adaptation sticks. Save intensity for 48h out.`;
+      body = `Yesterday was a ${s.lastRun.type === 'long' ? 'long run' : 'harder session'}. Follow it with an easy, conversational run so the adaptation sticks. Recovery runs get longer as your weekly miles build. Save intensity for 48h out.`;
       push = ['recover', 'var(--fg-2)'];
     } else if (longToday || longNow) {
       nextType = 'long';
@@ -7867,17 +7926,19 @@ class Component extends DCLogic {
         (ready != null ? `Recovery is strong${readyPart ? ' (' + readyPart + ')' : ''} and your load has room` : `Your load has room and you're well spaced from your last hard day`) + ' — a day to earn some speed.');
       headline = `Green light — ${W.name.toLowerCase()}${readyTag}`;
     } else if (midReady && !hadQuality) {
-      nextType = 'easy'; nextKm = Math.max(6, Math.min(remainKm || base * 0.22, base * 0.24));
+      nextType = 'easy'; nextKm = fitEasy(easyKm);
       headline = 'Steady aerobic — save quality for a fresher day';
       body = `Recovery is a touch under baseline${readyPart ? ' (' + readyPart + ')' : ''}, so bank easy aerobic miles today and hold the hard session for when you're above baseline.${remainKm > 1 ? ` ~${r1(mi(remainKm))} mi left to hit this week's ${r1(mi(targetKm))} mi.` : ''}`;
       push = ['steady', '#9cb3a0'];
     } else {
       nextType = 'easy';
-      nextKm = Math.max(6, Math.min(remainKm > 1 ? remainKm : base * 0.22, base * 0.26));
+      nextKm = fitEasy(easyKm);
       headline = remainKm > base * 0.15 ? 'Easy miles toward your week' : 'Easy aerobic run';
-      body = `Load and recovery both look balanced. Stack easy aerobic miles${remainKm > 1 ? ` — about ${r1(mi(remainKm))} mi left to reach this week's ${r1(mi(targetKm))} mi (${weekPhase})` : ' to round out the week'}; add strides at the end if you feel springy.`;
+      body = `Load and recovery both look balanced. Stack easy zone 2 miles${remainKm > 1 ? ` — about ${r1(mi(remainKm))} mi left to reach this week's ${r1(mi(targetKm))} mi (${weekPhase})` : ' to round out the week'}; add strides at the end if you feel springy.`;
       push = ['steady', 'var(--fg-2)'];
     }
+
+    if (nextType === 'easy' && runCapKm && days < 14) nextKm = Math.min(nextKm, Math.max(runCapKm, 4.83)); // the 110% cap covers every run
 
     // ---- weather gate: heat can defer the long run / a hard session, or just trim it ----
     // Runs BEFORE pace so the pace zone (below) follows the possibly-downgraded run type.
@@ -7889,7 +7950,7 @@ class Component extends DCLogic {
     // breaks is said out loud in `warns`, never hidden. ----
     const mine = !!(fix && fix.by === 'today' && feel !== 'sick');
     const parkedHere = !!(fix && fix.by === 'move' && feel !== 'sick');
-    const backOff = !!restReason || lowReady || s.acwr > 1.5 || days >= 7;
+    const backOff = !!restReason || lowReady || wt.load > 1.3 || days >= 7;
     const warns = [];
     if (parkedHere && backOff) {
       body += ` You had moved your ${this._runName(fix.kind, fix.sub).toLowerCase()} to today, but it should wait until this clears.`;
@@ -7908,7 +7969,7 @@ class Component extends DCLogic {
         headline = (mine ? 'Swapped in: ' : 'Moved to today: ') + W.name.toLowerCase();
       } else {
         nextType = 'easy'; push = ['your pick', 'var(--fg-2)'];
-        nextKm = backOff ? Math.max(3.5, Math.min(6.5, base * 0.1)) : Math.max(6, Math.min(remainKm > 1 ? remainKm : base * 0.22, base * 0.26));
+        nextKm = backOff ? recKm : fitEasy(yesterdayHard ? recKm : easyKm);
         if (runCapKm) nextKm = Math.min(nextKm, runCapKm);
         headline = 'Swapped in: easy run'; body = `${open} Run ${r1(mi(nextKm))} mi easy and conversational.`;
       }
@@ -7920,7 +7981,7 @@ class Component extends DCLogic {
         if (k === 'quality' && qualDoneCount >= qualityTarget) warns.push(`You already did ${qualDoneCount > 1 ? qualDoneCount + ' hard workouts' : 'a hard workout'} this week.`);
         if (k === 'quality' && deloadWeek) warns.push('This is a down week, and the coach left hard workouts out on purpose.');
         if (ready != null && ready < (k === 'long' ? 55 : 80)) warns.push(`Recovery is ${ready}/100. The coach saves this for ${k === 'long' ? 55 : 80} and up.`);
-        if (s.acwr > 1.5) warns.push('Your last 7 days are well above your usual mileage.');
+        if (wt.load > 1.3) warns.push('Your last 7 days are well above your usual mileage.');
         if (days >= 7) warns.push(`You have had ${days} days off. The first run back should be easy.`);
         if (heat && (k === 'long' ? heat.deferLong : heat.downgradeQuality) && mine) warns.push(`It feels like ${heat.feels}°F. That is too hot for a ${k === 'long' ? 'long run' : 'hard workout'}, so go early or run inside.`);
       }
@@ -8000,7 +8061,7 @@ class Component extends DCLogic {
     // ---- recovery tile: real readiness when we have it ----
     const recovery = ready != null
       ? `${readyDetail} — ${readyLabel === 'push' ? 'cleared for quality' : readyLabel === 'recover' ? 'prioritize easy + sleep' : 'steady, hold intensity'}`
-      : (s.acwr > 1.5 ? 'Sleep and easy days are doing the real work — resist adding more.' : 'Sync Garmin sleep to gate hard days on real recovery.');
+      : (wt.load > 1.3 ? 'Sleep and easy days are doing the real work — resist adding more.' : 'Sync Garmin sleep to gate hard days on real recovery.');
 
     const lastBrief = s.runs.length ? this._runBrief(s.runs[0]) : null;
     const basedOn = lastBrief
@@ -8060,7 +8121,7 @@ class Component extends DCLogic {
     const deload = /deload/.test(wt.weekPhase);
     const days = s.daysSince == null ? 99 : s.daysSince;
     const layoff = days >= 7;
-    let rpw = Math.round(s.runsPerWk || 4); rpw = Math.max(3, Math.min(6, rpw));
+    const split = this._weekSplit(s, wt, mp);
 
     const longKm = this._longTargetKm(s, base, mp, deload);
     const longThreshKm = this._longThreshKm(s, base, mp, deload);
@@ -8073,8 +8134,8 @@ class Component extends DCLogic {
     // ---- build the template week ----
     let sess = [];
     if (layoff) {
-      const n = Math.max(3, rpw - 1);
-      const easyKm = Math.max(4, Math.min(8, base * 0.13));
+      const n = 3;
+      const easyKm = split.recKm;
       const easeNote = hrCap ? `ease back — short & conversational · cap ${hrCap.ceiling} bpm` : 'ease back — short & conversational';
       for (let i = 0; i < n; i++) sess.push({ kind: 'easy', km: easyKm, note: easeNote, pace: zr('Easy') });
     } else {
@@ -8083,17 +8144,10 @@ class Component extends DCLogic {
       let longNote = 'aerobic base · time on feet';
       // sharpening phase: the long run becomes marathon-pace work — the second quality stimulus.
       if (phaseK === 'sharpen' && !deload) { const F = this._mpFinish(longMiVal, tp); longNote = `easy, then close the last ${F.seg} mi @ marathon pace (${F.pace})`; }
-      sess.push({ kind: 'long', km: longKm, note: longNote, pace: zr('Long run') });
-      // dedicated quality day(s) once there's aerobic base + frequency to absorb them (the MP long
-      // above is a third stimulus in the sharpening phase). Speed work is now a regular part of the
-      // week, not an occasional extra: once frequency + volume support it, run TWO quality sessions
-      // — one tempo/threshold, one VO2max/speed interval — alternating lead each week, still gated
-      // on the HR-efficiency trend so a second hard day never gets added while it's drifting.
-      const wantQual = !deload && rpw >= 4 && base >= 26 &&
-        ((mp && mp.weeksToRace != null) || this.state.running.settings.mode === 'rampup' || base >= 40);
-      const hrTrendGood = !wt.hrTrend || wt.hrTrend.flatOrImproving;
-      const wantTwoQual = wantQual && rpw >= 5 && base >= 32 && hrTrendGood && phaseK !== 'taper';
-      const nQual = wantQual ? (wantTwoQual ? 2 : 1) : 0;
+      if (!split.raceWk) sess.push({ kind: 'long', km: longKm, note: longNote, pace: zr('Long run') });
+      // workout day(s) once there's aerobic base to absorb them. _weekSplit decides how many fit around
+      // the easy miles; the race-week one goes early or not at all.
+      const nQual = split.raceWk && this._relDays(this.raceCfg().date) < 4 ? 0 : split.nQual;
       // done ones first, then any you swapped or moved in, then the week's usual order. Skipped ones drop out.
       const Q = this._qualOrder(this._startOfWeek(new Date()), wkRuns);
       const fx = this._swap().days, end = this.keyOf(new Date(this._startOfWeek(new Date()).getTime() + 6.5 * 864e5));
@@ -8101,21 +8155,17 @@ class Component extends DCLogic {
       const subs = [...Q.done, ...picked, ...Q.left.filter(x => !picked.includes(x))]
         .slice(0, Math.max(nQual - skipped.filter(x => x.kind === 'quality').length, Q.done.length + picked.length));
       for (const kind of subs) {
-        const km = this._qualKm(kind, base);
+        const km = this._qualKm(kind, base, mp);
         const W = kind === 'speed' ? this._speedWorkout(phaseK, base, tp) : this._qualityWorkout(phaseK, base, tp, km);
         const wr = this._sessionWrap(W, km, tp);
         sess.push({ kind: 'quality', sub: kind, km, note: `${W.name} · ${W.sets}`, sets: W.sets, min: wr ? wr.totalMin : null, pace: W.pace });
       }
-      const easyDays = Math.max(1, rpw - 1 - nQual);
-      const used = sess.reduce((t, x) => t + x.km, 0);
-      const easyVol = Math.max(easyDays * 4.8, wt.targetKm - used);
-      const perEasy = easyVol / easyDays;
       const easyNote = hrCap ? `conversational · cap ${hrCap.ceiling} bpm` : 'conversational · most of your miles';
-      for (let i = 0; i < easyDays; i++) sess.push({ kind: 'easy', km: perEasy, note: easyNote, pace: zr('Easy') });
+      for (let i = 0; i < split.nEasy; i++) sess.push({ kind: 'easy', km: split.perKm, note: easyNote, pace: zr('Easy') });
     }
-    // a deliberate rest day when the week calls for recovery (illness / deload / spiking load) — not a filler gap.
+    // a deliberate rest day when the week calls for recovery (illness / spiking load) — not a filler gap.
     const feel = this._todayCheckin();
-    const restWhy = feel === 'sick' ? 'recover from feeling unwell' : deload ? 'planned recovery — let the block absorb' : (wt.building3 || s.acwr > 1.4) ? 'absorb the recent load' : '';
+    const restWhy = feel === 'sick' ? 'recover from feeling unwell' : wt.load > 1.3 ? 'absorb the recent load' : '';
     if (restWhy) { for (let i = sess.length - 1; i >= 0; i--) { if (sess[i].kind === 'easy') { sess[i] = { kind: 'rest', km: 0, note: restWhy, pace: '' }; break; } } }
 
     // ---- check off what this week has already covered ----
@@ -8239,8 +8289,10 @@ class Component extends DCLogic {
     const cfg = this.raceCfg();
     const s = this.runStats();
     const tp = this.trainingPaces();
+    // Counted in training weeks (race week = 1), so the phase changes on Mondays. Counting from the race
+    // day itself flipped a Saturday race into its next phase mid-weekend. Null once the race is over.
     let weeksToRace = null;
-    if (cfg.date) { const d = new Date(cfg.date + 'T00:00:00'); if (!isNaN(d)) weeksToRace = Math.max(0, Math.ceil((d - new Date()) / (7 * 864e5))); }
+    if (cfg.date) { const d = new Date(cfg.date + 'T00:00:00'); if (!isNaN(d) && cfg.date >= this.todayKey()) weeksToRace = Math.round((this._startOfWeek(d) - this._startOfWeek(new Date())) / (7 * 864e5)) + 1; }
     const distLabel = { marathon: 'Marathon', half: 'Half marathon', '10k': '10K', '5k': '5K' }[cfg.dist] || 'Marathon';
 
     let phase = '', advice = '', longTargetMi = null;
@@ -8249,11 +8301,12 @@ class Component extends DCLogic {
       // 35% of the 4-week average (floor 10), which pinned a 17-25 mi/wk runner at 10 mi indefinitely —
       // the long run has to lead the build toward the marathon, not trail it. The weekly ~1 mi step
       // (_longTargetKm) still sets the pace; this is just how high it's allowed to climb at each stage.
-      longTargetMi = weeksToRace == null ? 18 : weeksToRace > 20 ? 18 : 20;
+      // 20 only once the weekly miles can carry it (a recent week of about 35).
+      longTargetMi = weeksToRace == null || weeksToRace > 20 || this.kmToMi(s.peakWeekKm) < 34 ? 18 : 20;
       if (weeksToRace == null) { phase = 'Set a race date'; advice = 'Add your race date to get a week-by-week build and taper. For now, keep long runs growing and most miles easy.'; }
-      else if (weeksToRace <= 3) { phase = `Taper · ${weeksToRace} wk out`; advice = 'Volume drops every week while you keep a little marathon-pace work so the legs stay sharp. Prioritize sleep, carbs, and hydration. Trust the fitness you built — don\'t cram.'; if (weeksToRace <= 2) longTargetMi = Math.min(12, longTargetMi); }
+      else if (weeksToRace <= 3) { phase = `Taper · ${weeksToRace} wk out`; advice = 'Volume drops every week while you keep a little marathon-pace work so the legs stay sharp. Prioritize sleep, carbs, and hydration. Trust the fitness you built — don\'t cram.'; longTargetMi = weeksToRace >= 3 ? 13 : weeksToRace === 2 ? 10 : 0; }
       else if (weeksToRace <= 8) { phase = `Sharpening · ${weeksToRace} wk out`; advice = `Peak phase. Build the long run toward 18–20 mi and fold ${tp ? tp.zones[2].range : 'marathon-pace'} segments into it. Hold one threshold session weekly; keep everything else easy.`; }
-      else { phase = `Base building · ${weeksToRace} wk out`; advice = 'Grow weekly mileage ~10% per week, the long run up about a mile a week (lighter every 4th week), almost all of it easy. Consistency now pays off later.'; }
+      else { phase = `Base building · ${weeksToRace} wk out`; advice = 'Grow weekly mileage ~8% per week, the long run up about a mile a week (lighter every 4th week), almost all of it easy. Consistency now pays off later.'; }
     } else {
       advice = `Training paces below are scaled to your ${distLabel} goal. Keep most miles easy, one threshold session weekly, and sharpen with intervals as the race nears.`;
     }
@@ -8481,6 +8534,7 @@ class Component extends DCLogic {
     let mp = null; try { mp = this.marathonPlan(); } catch (e) {}
     let wt = null; try { wt = this._weekTarget(s, goalKm, H && H.recovery != null ? H.recovery : null, mp); } catch (e) {}
     const deload = !!(wt && /deload/.test(wt.weekPhase));
+    let planRuns = s.runsPerWk || 4; try { planRuns = this._weekSplit(s, wt, mp).runs; } catch (e) {}
     const cfg = this.raceCfg();
     const weeksToRace = mp && mp.weeksToRace != null ? mp.weeksToRace : null;
     const wk0 = this._startOfWeek(now);
@@ -8494,8 +8548,8 @@ class Component extends DCLogic {
       const daysDone = dow + (s.daysSince === 0 ? 1 : 0); // today counts once you've run
       const evenMi = targetMi * daysDone / 7, daysLeft = 7 - daysDone, leftMi = targetMi - weekMi;
       const recent = s.runs.filter(r => r._d >= new Date(now.getTime() - 28 * 864e5));
-      const typMi = recent.length ? mi(s.last28) / recent.length : targetMi / Math.max(3, s.runsPerWk || 4);
-      const slots = Math.min(daysLeft, Math.max(0, (s.runsPerWk || 4) - s.runs.filter(r => r._d >= wk0).length));
+      const typMi = recent.length ? mi(s.last28) / recent.length : targetMi / Math.max(3, planRuns);
+      const slots = Math.min(daysLeft, Math.max(0, planRuns - s.runs.filter(r => r._d >= wk0).length));
       const head = `${f1(weekMi)} of ${f1(targetMi)} mi`;
       const per = slots ? leftMi / slots : leftMi;
       let st, say;
@@ -8593,7 +8647,8 @@ class Component extends DCLogic {
     // --- build rate: last 7 days vs your 4-week average (acute:chronic). 0.8–1.3 is the safe band;
     // over 1.5 is a well-known injury-risk zone, so too high is flagged rather than rewarded ---
     if (s.weeksActive >= 3 && s.last28 > 0) {
-      const a = s.acwr, pct = Math.round(Math.abs(a - 1) * 100);
+      // same call the coach makes: a normal week after a light one isn't a spike
+      const a = wt && wt.load <= 1.3 ? Math.min(s.acwr, 1.3) : s.acwr, pct = Math.round(Math.abs(a - 1) * 100);
       if (a > 1.5) push('Build rate', 'off', `Mileage is ${pct}% above your normal — injury risk is up.`, 'Compares your last 7 days to your 4-week average. Over 30% above normal is building fast; over 50% is risky.', 'Hold your miles flat this week.', 'Too fast');
       else if (a > 1.3) push('Build rate', 'behind', `Mileage is ${pct}% above your normal — ease into it.`, 'Compares your last 7 days to your 4-week average. Over 30% above normal is building fast; over 50% is risky.', 'Hold your miles flat this week.', 'Fast');
       else if (a >= 0.8 || deload) push('Build rate', 'on', deload && a < 0.8 ? 'Lighter week, as planned.' : 'Mileage is building at a safe rate.', 'Compares your last 7 days to your 4-week average. Within 20% below to 30% above is a safe build.', '', 'Safe');
