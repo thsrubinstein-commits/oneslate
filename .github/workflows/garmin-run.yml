@@ -1,14 +1,15 @@
 name: Garmin daily run
 
 # Puts today's Inkboard run on the Garmin calendar, so the watch picks it up at its next sync.
-# It only acts between 3am and noon Eastern (the script checks the clock). GitHub often starts
-# scheduled jobs hours late, so the tries begin earlier: a late one still lands in the window,
-# and one that starts on time before 3am does nothing. Later tries update the run once last
-# night's sleep is in, and change nothing if the plan is the same or you've already run.
+# Then it stays on for up to 5.5 hours and checks the app's plan every 2 minutes, so new sleep or
+# a swap reaches the watch too. It first puts a run up between 3am and noon Eastern (the script
+# checks the clock); jobs that start later, until 9pm, only keep that run up to date. GitHub often
+# starts scheduled jobs hours late, so there are many tries. One that comes due while another is
+# running waits and takes over from it.
 
 on:
   schedule:
-    - cron: "17 5-16 * * *"  # UTC
+    - cron: "17 5-23 * * *"  # UTC
   workflow_dispatch:
     inputs:
       test:
@@ -26,7 +27,7 @@ permissions:
 jobs:
   push:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

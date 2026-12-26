@@ -2501,35 +2501,6 @@ button, input, textarea, select, [role="button"] {
                 <span style="font-size:12px; color:var(--fg-2); line-height:1.6;">{{ coach.recovery }}</span>
               </div>
             </div>
-            <sc-if value="{{ hasWeekPlan }}" hint-placeholder-val="{{ false }}">
-              <div style="display:flex; flex-direction:column; gap:12px; padding:20px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
-                <div style="display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-                  <span style="font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-2);">This week's shape</span>
-                  <span style="font-size:11px; color:var(--fg-4);">{{ weekPlanSummary }}</span>
-                </div>
-                <div style="display:flex; flex-direction:column;">
-                  <sc-for list="{{ weekPlan }}" as="w" hint-placeholder-count="4">
-                    <div style="display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line-soft); opacity:{{ w.opacity }};">
-                      <span style="flex:none; width:3px; height:30px; background:{{ w.accent }}; border-radius:2px;"></span>
-                      <div style="display:flex; flex-direction:column; gap:2px; width:150px; flex:none; min-width:0;">
-                        <span style="font-size:13px; color:var(--fg-1);">{{ w.label }}</span>
-                        <span style="font-size:10px; color:var(--fg-4);">{{ w.note }}</span>
-                      </div>
-                      <span style="font-size:15px; font-weight:600; color:var(--fg-1); width:66px; flex:none;">{{ w.distLabel }}</span>
-                      <span style="font-size:12px; color:var(--accent); flex:1; min-width:0;">{{ w.pace }}</span>
-                      <span style="font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:{{ w.statusColor }}; flex:none;">{{ w.statusLabel }}</span>
-                    </div>
-                  </sc-for>
-                </div>
-                <sc-if value="{{ weekPlanHasHeatNote }}" hint-placeholder-val="{{ false }}">
-                  <div style="display:flex; gap:9px; align-items:flex-start; padding:10px 12px; background:var(--well); border-radius:6px;">
-                    <span style="flex:none; color:{{ weekPlanHeatColor }}; font-size:12px;">☀</span>
-                    <span style="font-size:11px; color:var(--fg-2); line-height:1.55;">{{ weekPlanHeatNote }}</span>
-                  </div>
-                </sc-if>
-                <span style="font-size:10px; color:var(--fg-4); line-height:1.5;">Built from your volume, run frequency and recovery. The Week tab puts these on days and lets you swap today's run.</span>
-              </div>
-            </sc-if>
             <sc-if value="{{ hasTraining }}" hint-placeholder-val="{{ false }}">
               <div style="display:flex; flex-direction:column; gap:12px; padding:20px; background:var(--bg-1); border:1px solid var(--line); border-radius:8px;">
                 <div style="display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap;">
@@ -8071,7 +8042,7 @@ class Component extends DCLogic {
     return {
       headline, body,
       basedOn, hasBasedOn: !!basedOn,
-      nextLabel: nextType === 'rest' ? '—' : `${r1(mi(nextKm))} mi`,
+      nextLabel: nextType === 'rest' ? '—' : `${mi(nextKm).toFixed(1)} mi`,
       nextType,
       nextTypeLabel: nextType === 'rest' ? 'Rest day' : nextType === 'long' ? 'Long run' : nextType === 'workout' ? 'Workout' : 'Easy run',
       pushLabel: push[0], pushColor: push[1],
@@ -8181,37 +8152,7 @@ class Component extends DCLogic {
       else if (x.kind === 'easy' && easyDone > 0) { x.done = true; easyDone--; }
     });
     const cal = this._weekCal({ sess, coach, s, wt, isLong, isQual, layoff, tp });
-    const rows = sess.map(x => {
-      const done = x.done;
-      const accent = x.kind === 'long' ? '#7ea6c9' : x.kind === 'quality' ? 'var(--accent)' : x.kind === 'rest' ? '#c9b87e' : 'var(--fg-3)';
-      return {
-        label: x.kind === 'long' ? 'Long run' : x.kind === 'quality' ? 'Quality' : x.kind === 'rest' ? 'Rest' : 'Easy run',
-        distLabel: x.kind === 'rest' ? '—' : r1(mi(x.km)).toFixed(1) + ' mi',
-        pace: x.pace || '', note: x.note,
-        done, opacity: done ? '0.5' : '1',
-        statusLabel: done ? '✓ done' : x.kind === 'rest' ? 'rest' : 'planned',
-        statusColor: done ? '#9cb3a0' : 'var(--fg-4)',
-        accent,
-      };
-    });
-    // if today's heat would ruin an as-yet-undone long/quality, flag it against the plan so the
-    // sessions get slotted onto cooler days rather than forced today.
-    const heat = this._heatAdvice(this.state.weather);
-    let heatNote = '';
-    if (heat && (heat.deferLong || heat.downgradeQuality)) {
-      const pending = [];
-      if (heat.deferLong && rows.some(r => r.label === 'Long run' && !r.done)) pending.push('long run');
-      if (heat.downgradeQuality && rows.some(r => r.label === 'Quality' && !r.done)) pending.push('quality session');
-      if (pending.length) heatNote = `Today feels ${heat.feels}°F — save your ${pending.join(' and ')} for a cooler day and run easy in the meantime.`;
-    }
-    const plannedKm = sess.reduce((t, x) => t + x.km, 0);
-    const doneN = rows.filter(r => r.done).length;
-    return {
-      rows, cal,
-      phase: layoff ? 'easing back in' : wt.weekPhase,
-      summary: `${doneN}/${rows.length} done · ${r1(mi(plannedKm))} mi planned`,
-      heatNote, hasHeatNote: !!heatNote, heatColor: heat ? heat.color : 'var(--fg-3)',
-    };
+    return { cal };
   }
 
   // ---- race goal + marathon training paces (grounded, on-device) ----
@@ -10897,13 +10838,6 @@ class Component extends DCLogic {
       onFeelSore: () => this.setCheckin('sore'),
       onFeelSick: () => this.setCheckin('sick'),
       // adaptive week plan
-      weekPlan: wplan ? wplan.rows : [],
-      hasWeekPlan: !!(wplan && wplan.rows && wplan.rows.length),
-      weekPlanSummary: wplan ? wplan.summary : '',
-      weekPlanPhase: wplan ? wplan.phase : '',
-      weekPlanHeatNote: wplan ? wplan.heatNote : '',
-      weekPlanHasHeatNote: !!(wplan && wplan.hasHeatNote),
-      weekPlanHeatColor: wplan ? wplan.heatColor : 'var(--fg-3)',
       // marathon / race training
       hasTraining, trainingZones,
       trainingSource: training ? training.source : '',

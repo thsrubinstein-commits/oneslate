@@ -153,6 +153,9 @@ morning. It uses the same Supabase secrets as the sleep sync, plus its own Garmi
 2. Paste the line it prints into a repo secret named `GARMIN_LOGIN`.
 3. Actions → "Garmin daily run" → Run workflow, with the test box ticked. Then sync your watch.
 
+The job stays on after that and checks the app every 2 minutes, so if today's plan changes
+(new sleep, a swap, a check-in) the watch gets the new one at its next sync.
+
 The login renews itself. The current one lives in a private Supabase storage bucket
 (`garmin-private`). If it ever ends, do steps 1 and 2 again. To stop the job, disable the
 workflow. It only ever deletes workouts it made itself.

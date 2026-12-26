@@ -4,13 +4,16 @@ Put today's Inkboard run on the Garmin calendar, so it shows up on the watch.
 
   1. Get today's coach decision:
        - the pin the app already saved for today (boards.data.coachPinSync), or
-       - if there is none yet (or sleep landed after it), run the real index.html in a
+       - if there is none yet, run the real index.html in a
          headless browser and read the pin it makes. Same coach code, nothing re-implemented.
          The page only gets a stand-in login. Its database reads are answered here, limited
          to one user, and every write it tries is swallowed, so this can't change the board.
   2. Turn it into a Garmin workout (warm up / reps / cool down on workout days).
   3. Schedule it for today and send it to the watch (the app's "Send to Device"), replacing the
      one this script made earlier. Rest day = remove it.
+
+  4. Keep checking for a few hours. When the plan changes in the app (new sleep, a swap, a
+     check-in), the workout on the watch is replaced, so both always say the same thing.
 
 It only ever deletes workouts that carry its own marker. It stops once today's run is logged.
 This repo is public, so its Actions logs are too: never print the workout or health data.
@@ -57,6 +60,8 @@ BUCKET, LOGIN_FILE = "garmin-private", "login.json"
 PREFIX = "Inkboard: "
 MARKER = "inkboard-auto"
 MILE = 1609.344
+CHECK_EVERY = 120             # seconds between looks at the plan
+WATCH_FOR = 5.5 * 3600        # GitHub ends a job at 6 hours
 READ_TABLES = {"boards", "sleep", "runs", "running_settings"}
 
 
@@ -77,31 +82,23 @@ def sb_get(table, **params):
     return r.json()
 
 
-def parse_ts(s):
-    t = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
-    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
-
-
 def ran_today(today):
     since = dt.datetime.combine(today, dt.time(), TZ).astimezone(dt.timezone.utc).isoformat()
     return bool(sb_get("runs", select="id", started_at=f"gte.{since}", limit="1"))
 
 
 def saved_pin(today):
-    """Today's pin from the app, unless it is older than last night's sleep data."""
+    """Today's plan exactly as the app last showed it, or None if it hasn't made one yet.
+
+    Always use it when it's there. Second-guessing it (sleep that landed later, a phone still on
+    older coach code) put a different distance on the watch than on the phone. The app decides
+    again by itself when it sees new sleep, and the next check here picks that up."""
     rows = sb_get("boards", select="pin:data->coachPinSync")
     sync = (rows[0].get("pin") if rows else None) or {}
-    pin = sync.get("pin") or {}
-    m = re.search(r"get COACH_PIN_V\(\) \{ return (\d+); \}", (ROOT / "index.html").read_text("utf-8"))
-    if sync.get("date") != today.isoformat() or not pin.get("coach") or not m or pin.get("v") != int(m[1]):
-        return None
-    # A rest day stands: it may come from a sick/sore check-in that only the app knows about.
-    # So does a run you swapped in yourself: new sleep doesn't undo your own choice.
-    if pin["coach"].get("nextType") != "rest" and not pin["coach"].get("swapped"):
-        sleep = sb_get("sleep", select="updated_at", date=f"eq.{today.isoformat()}")
-        if sleep and sleep[0].get("updated_at") and parse_ts(sleep[0]["updated_at"]).timestamp() * 1000 > (sync.get("at") or 0):
-            return None
-    return pin["coach"]
+    coach = (sync.get("pin") or {}).get("coach") or {}
+    # a plan saved before the runs had loaded has no distance, so it doesn't count
+    usable = coach.get("nextType") == "rest" or re.match(r"[\d.]+ mi$", coach.get("nextLabel") or "")
+    return coach if sync.get("date") == today.isoformat() and usable else None
 
 
 # ------------------------------------------------------------------ run the real coach
@@ -454,41 +451,89 @@ SAMPLE = {
 }
 
 
-def in_window(now):
-    """Scheduled runs act from 3am until noon local time. Manual runs always act."""
-    return os.environ.get("GITHUB_EVENT_NAME") != "schedule" or 3 <= now.hour < 12
+def scheduled():
+    return os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+
+
+def placed_today(g, today):
+    return any(f"{MARKER} {today.isoformat()} " in last for _, last in my_workouts(g))
+
+
+def inputs_stamp(today):
+    """Changes when there is new sleep or a new run, so the page is only run again when needed."""
+    sleep = sb_get("sleep", select="updated_at", date=f"eq.{today.isoformat()}")
+    runs = sb_get("runs", select="id", order="started_at.desc", limit="1")
+    return json.dumps([sleep, runs])
+
+
+def watch_plan(garmin, today):
+    """Keep Garmin on the app's plan until the run is logged, 9pm, or the time is up."""
+    end = time.time() + WATCH_FOR
+    last = stamp = computed = None
+    misses = 0
+    while True:
+        wait = CHECK_EVERY
+        try:
+            if ran_today(today):
+                return log("stop", reason="already_ran_today")
+            coach = saved_pin(today)
+            source = "app" if coach else "computed"
+            if not coach:
+                now_stamp = inputs_stamp(today)
+                if now_stamp != stamp:
+                    computed, stamp = compute_pin(today), now_stamp
+                coach = computed
+            workout = build_workout(coach, today)
+            want = workout["description"].rsplit("\n", 1)[-1] if workout else "rest"
+            if want != last:
+                log("plan", source=source)
+                put_on_garmin(garmin, workout, today)
+                last = want
+            misses = 0
+        except GarminConnectTooManyRequestsError:
+            log("wait", reason="garmin_rate_limited")
+            wait = 1800
+        except requests.RequestException:
+            misses += 1            # a network blip: try again, but not forever
+            if misses >= 5:
+                raise
+        now = dt.datetime.now(TZ)
+        if time.time() + wait > end or now.date() != today or now.hour >= 21:
+            return log("stop", reason="time_up")
+        time.sleep(wait)
 
 
 def main():
     now = dt.datetime.now(TZ)
     today = now.date()
-    if not in_window(now):
-        return log("skip", reason="outside_3am_to_noon")
+    # Scheduled runs first put the workout up between 3am and noon. Later ones (until 9pm)
+    # only keep a workout that is already there up to date. Manual runs always act.
+    if scheduled() and not 3 <= now.hour < 21:
+        return log("skip", reason="outside_3am_to_9pm")
     if not TEST and ran_today(today):
         return log("skip", reason="already_ran_today")
-    if not DRY_RUN:
-        try:
-            garmin = GarminSession()
-        except LoginNeeded:
-            return log("skip", reason="garmin_login_needed")
-    if TEST:
-        coach = SAMPLE
-    else:
-        if not sb_get("runs", select="id", limit="1"):
-            return log("skip", reason="no_runs_yet")
-        coach = saved_pin(today)
-        log("plan", source="app" if coach else "computed")
-    workout = build_workout(coach or compute_pin(today), today)
+    if not TEST and not sb_get("runs", select="id", limit="1"):
+        return log("skip", reason="no_runs_yet")
     if DRY_RUN:
         if os.environ.get("GITHUB_ACTIONS"):
             return log("dry_run", note="workout_hidden_in_public_logs")
+        workout = build_workout(SAMPLE if TEST else saved_pin(today) or compute_pin(today), today)
         return print(json.dumps(workout, indent=2, ensure_ascii=False))
     try:
-        put_on_garmin(garmin, workout, today)
+        garmin = GarminSession()
+    except LoginNeeded:
+        return log("skip", reason="garmin_login_needed")
+    try:
+        if TEST:
+            return put_on_garmin(garmin, build_workout(SAMPLE, today), today)
+        if scheduled() and now.hour >= 12 and not placed_today(garmin, today):
+            return log("skip", reason="nothing_placed_this_morning")
     except GarminConnectTooManyRequestsError:
         log("skip", reason="garmin_rate_limited")
         if TEST:
             sys.exit(1)
+        return
+    watch_plan(garmin, today)
 
 
 if __name__ == "__main__":
